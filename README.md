@@ -1,28 +1,52 @@
 # BET PRACTICE ANÁLISIS
 
-Aplicación independiente en React, TypeScript y Vite, preparada para desplegarse en GitHub Pages. Esta aplicación independiente mantiene código y recursos propios.
+Aplicación estática e independiente para aprender y explorar cálculos de fútbol con datos de demostración. No recopila datos personales ni crea cuentas. No es un producto comercial ni un servicio de apuestas.
 
-## Estado
+> **Aviso:** Proyecto independiente de aprendizaje, sin afiliación, patrocinio ni respaldo de BetPractice o Tano. El nombre se menciona solo para identificar la referencia funcional. No se usan sus logotipos, imágenes ni código.
 
-La implementación actual ofrece los módulos navegables con datos simulados: Pre partido, En vivo, Mercados, Estadísticas, Perfil, Favoritos, Mis partidos y Presets. El motor implementa muestras por competición y temporada, separación por condición local/visitante, deduplicación por partido, cuota justa, valor, estadísticas, PPG, rachas y filtros numéricos. Las preferencias, favoritos, partidos seguidos, perfiles y presets persisten en IndexedDB. No se consulta API-Football.
+## Módulos
 
-La referencia y su documentación pública se consultaron para definir estos flujos. Esta edición local usa datos ficticios, con código e interfaz propios; no contiene datos reales de apuestas.
+- **Pre partido:** calendario, países, competiciones, búsqueda, comparación de cuotas, estadísticas, rachas y filtros de rango.
+- **En vivo:** ventana de minutos, xG, tiros, córners, condición «cualquiera/todas», intervalo de actualización y detención automática. Los eventos y refrescos son simulados.
+- **Mercados y Cuotas:** catálogo por categoría, búsqueda, selecciones y comparación de cuotas por casa.
+- **Estadísticas:** promedios y frecuencias del conjunto histórico sintético.
+- **Perfil:** cuota real, PPG, estadísticas, rachas, favoritos, perfiles locales y respaldo JSON.
+- **Favoritos y Mis partidos:** seguimiento y liquidación manual de cada registro.
+- **Presets:** guardar, aplicar, editar y eliminar vistas de análisis.
+- **Motor y caché:** muestras por competición, fecha, temporada y localía; deduplicación por partido; almacenamiento en IndexedDB con vencimiento de la caché visible.
+
+Las cuotas, marcadores, equipos y estadísticas que aparecen en la aplicación son **ficticios**. No describen partidos reales ni sirven para tomar decisiones de apuestas. La actualización local vuelve a guardar los datos de demostración; no realiza consultas externas.
+
+## Fórmulas
+
+- Cuota justa = `1 / (aciertos / tamaño de muestra)`. Si no hubo aciertos, no hay cuota estimable.
+- La muestra une partidos anteriores del local y visitante dentro de la competición y temporadas elegidas, y deduplica por ID.
+- Valor = `(cuota de la casa / cuota justa − 1) × 100`.
+- PPG = `(3 × victorias + empates) / partidos jugados`.
+- Los filtros de rangos combinan todas sus condiciones. Un registro sin dato no pasa un rango que lo requiere.
+
+## Datos y seguridad
+
+La app no incluye una clave de API-Football ni ejecuta solicitudes API. GitHub Pages entrega JavaScript y recursos estáticos públicos, sin backend para ocultar credenciales. Si una futura integración consulta un proveedor desde el navegador, cualquier clave escrita o incorporada a ese código será visible para quienes puedan inspeccionar el navegador o los archivos publicados y podrá reutilizarse. IndexedDB guarda información únicamente en el dispositivo actual.
+
+Perfiles, favoritos, seguimientos, presets y caché permanecen en el navegador. El panel **Perfil → Respaldo** descarga o restaura un archivo JSON local; restaurar reemplaza los datos locales existentes.
 
 ## Desarrollo
 
+Requiere Node.js 24 o compatible con Vite.
+
 ```sh
-npm install
+npm ci
 npm run dev
 npm test
 npm run build
+npm run preview
 ```
-
-## Datos, claves y seguridad
-
-La app funciona hoy íntegramente con datos ficticios generados localmente. Una clave incorporada en JavaScript, variables `VITE_*`, el bundle o el repositorio no es secreta: cada visitante puede inspeccionarla y reutilizarla. Una petición directa desde el navegador también revela el destino y los parámetros de consulta, queda sujeta a CORS y permite abusar de la cuota asociada a una clave expuesta. Por ello aún no hay integración con API-Football. Una integración real requerirá aceptar ese riesgo con una clave pública limitada por el proveedor o añadir una función intermediaria con secretos; GitHub Pages no puede guardar secretos para consultas del navegador.
-
-IndexedDB solo almacena información en el perfil local del navegador. No sincroniza entre dispositivos ni usuarios y se puede borrar al limpiar datos del sitio. El sistema de presets, favoritos y seguimiento no implica cuentas ni nube compartida.
 
 ## Publicación
 
-El repositorio independiente `iltradata/bet-practice-analisis` se mantiene privado y el workflow de GitHub Actions compila y solicita el despliegue a GitHub Pages en cada push a `main`. Vite usa `/bet-practice-analisis/` como base. La cuenta actualmente muestra que GitHub Pages para este repositorio privado requiere un plan superior o cambiar la visibilidad a pública. No se cambió el plan ni la visibilidad; por tanto, la dirección `https://iltradata.github.io/bet-practice-analisis/` todavía no sirve la aplicación. La publicación queda pendiente de habilitar Pages con un plan compatible o de autorizar que el repositorio pase a ser público.
+El workflow `.github/workflows/pages.yml` instala dependencias, ejecuta pruebas, compila `dist` y lo publica desde `main` mediante GitHub Pages. Vite usa `/bet-practice-analisis/` en la compilación publicada.
+
+URL prevista: <https://iltradata.github.io/bet-practice-analisis/>.
+
+GitHub Pages se utilizará solo para esta aplicación estática personal y de aprendizaje; no como SaaS ni servicio comercial. La referencia y su repositorio públicos estuvieron disponibles durante esta revisión. Se observaron sus flujos principales de partidos, filtros laterales, mercados, perfiles y tabla estadística, y se consultaron las reglas documentadas de cálculo y caché. Esta edición mantiene un conjunto de demostración local y no incorpora consultas al proveedor, autenticación, almacenamiento compartido ni sincronización en nube que ofrece la referencia. Esas diferencias son intencionales para esta edición personal estática. La interfaz y los recursos gráficos se desarrollaron de forma independiente.

@@ -1,6 +1,12 @@
 node_modules/
 dist/
+.vite/
 .env*
-!.env.example
 *.local
 *.tsbuildinfo
+*.db
+*.sqlite
+*.sqlite3
+*.pem
+*.key
+secrets.json
