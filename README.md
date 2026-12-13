@@ -45,8 +45,8 @@ npm run preview
 
 ## Publicación
 
-El workflow `.github/workflows/pages.yml` instala dependencias, ejecuta pruebas, compila `dist` y lo publica desde `main` mediante GitHub Pages. Vite usa `/bet-practice-analisis/` en la compilación publicada.
+El workflow `.github/workflows/pages.yml` instala dependencias, ejecuta pruebas, compila `dist` y lo publica desde `main` mediante GitHub Pages. Vite usa `/bet-practice-analisis/` en la compilación publicada desde GitHub Actions.
 
-URL prevista: <https://iltradata.github.io/bet-practice-analisis/>.
+También permite importar archivos CSV o JSON propios en **Perfil → Datos y respaldo** (sin subirlos a ningún servidor ni incorporar claves API).
 
-GitHub Pages se utilizará solo para esta aplicación estática personal y de aprendizaje; no como SaaS ni servicio comercial. La referencia y su repositorio públicos estuvieron disponibles durante esta revisión. Se observaron sus flujos principales de partidos, filtros laterales, mercados, perfiles y tabla estadística, y se consultaron las reglas documentadas de cálculo y caché. Esta edición mantiene un conjunto de demostración local y no incorpora consultas al proveedor, autenticación, almacenamiento compartido ni sincronización en nube que ofrece la referencia. Esas diferencias son intencionales para esta edición personal estática. La interfaz y los recursos gráficos se desarrollaron de forma independiente.
+GitHub Pages se utilizará solo para esta aplicación estática personal y de aprendizaje; no como SaaS ni servicio comercial. Esta edición mantiene un conjunto de demostración local y no incorpora consultas al proveedor, autenticación, almacenamiento compartido ni sincronización en nube. La interfaz y los recursos gráficos se desarrollaron de forma independiente.

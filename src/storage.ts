@@ -1,19 +1,27 @@
 import { openDB } from 'idb';
 
 export const STORE_NAMES = ['settings', 'favorites', 'myMatches', 'presets', 'cache'] as const;
+export type StoreName = (typeof STORE_NAMES)[number];
+
 const DB_NAME = 'bet-practice-analisis';
 const DB_VERSION = 1;
 let database: ReturnType<typeof openDB> | undefined;
 
+export type StorageResult = { ok: boolean; error?: string };
+
 function getDatabase() {
   if (typeof indexedDB === 'undefined') throw new Error('IndexedDB no está disponible en este navegador');
-  database ??= openDB(DB_NAME, DB_VERSION, { upgrade(db) {
-    for (const store of STORE_NAMES) if (!db.objectStoreNames.contains(store)) db.createObjectStore(store);
-  } });
+  database ??= openDB(DB_NAME, DB_VERSION, {
+    upgrade(db) {
+      for (const store of STORE_NAMES) {
+        if (!db.objectStoreNames.contains(store)) db.createObjectStore(store);
+      }
+    },
+  });
   return database;
 }
 
-export async function getValue<T>(store: typeof STORE_NAMES[number], key: IDBValidKey, fallback: T): Promise<T> {
+export async function getValue<T>(store: StoreName, key: IDBValidKey, fallback: T): Promise<T> {
   try {
     const db = await getDatabase();
     if (!db.objectStoreNames.contains(store)) return fallback;
@@ -24,14 +32,34 @@ export async function getValue<T>(store: typeof STORE_NAMES[number], key: IDBVal
   }
 }
 
-export async function setValue(store: typeof STORE_NAMES[number], key: IDBValidKey, value: unknown): Promise<IDBValidKey> {
+export async function setValue(store: StoreName, key: IDBValidKey, value: unknown): Promise<IDBValidKey> {
   const db = await getDatabase();
   return db.put(store, value, key);
 }
 
-export async function removeValue(store: typeof STORE_NAMES[number], key: IDBValidKey): Promise<void> {
+export async function safeSetValue(store: StoreName, key: IDBValidKey, value: unknown): Promise<StorageResult> {
+  try {
+    await setValue(store, key, value);
+    return { ok: true };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'No se pudo guardar en IndexedDB';
+    return { ok: false, error: message };
+  }
+}
+
+export async function removeValue(store: StoreName, key: IDBValidKey): Promise<void> {
   const db = await getDatabase();
   await db.delete(store, key);
+}
+
+export async function safeRemoveValue(store: StoreName, key: IDBValidKey): Promise<StorageResult> {
+  try {
+    await removeValue(store, key);
+    return { ok: true };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'No se pudo eliminar de IndexedDB';
+    return { ok: false, error: message };
+  }
 }
 
 export function isCacheFresh(updatedAt: string, maxAgeMs: number, now = Date.now()): boolean {

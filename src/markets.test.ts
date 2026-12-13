@@ -32,13 +32,25 @@ describe('catálogo de mercados', () => {
     expect(marketOutcome('last_goal_none', match)).toBe(false);
   });
 
-  it('expone promedios y rachas desde el perfil', () => {
+  it('expone promedios y rachas desde el perfil evaluando la perspectiva correcta del equipo', () => {
     const rows = [match, { ...match, id: 12, kickoff: '2025-07-01T18:00:00Z', homeFt: 0, awayFt: 0, homeHt: 0, awayHt: 0 }];
     const avg = averageStatistic(rows, fixture, 'Local', 'home', 'current', 'goals_for');
     expect(avg.average).toBe(1);
     expect(avg.n).toBe(2);
     expect(streakDefinitions.length).toBeGreaterThan(12);
     expect(streakLength([match], fixture, 'Local', 'home_ft', 'home', 'current')).toBe(1);
+    expect(streakLength([match], fixture, 'Visita', 'team_loss_ft', 'both', 'current')).toBe(1);
+    expect(streakLength([match], fixture, 'Visita', 'home_clean_sheet', 'both', 'current')).toBe(0);
+    const awayCleanSheetMatch: HistoricalMatch = {
+      ...match,
+      id: 13,
+      home: 'Otro',
+      away: 'Visita',
+      homeFt: 0,
+      awayFt: 2,
+    };
+    expect(streakLength([awayCleanSheetMatch], fixture, 'Visita', 'home_clean_sheet', 'both', 'current')).toBe(1);
+    expect(streakLength([awayCleanSheetMatch], fixture, 'Visita', 'team_clean_sheet', 'both', 'current')).toBe(1);
     expect(defaultProfile.favorites.markets).toContain('over05_ht');
     expect(statisticDefinitions.some(item => item.id === 'shots_target')).toBe(true);
   });
