@@ -4,9 +4,9 @@ Aplicación independiente en React, TypeScript y Vite, preparada para desplegars
 
 ## Estado
 
-La primera fase implementa la estructura navegable y los flujos locales con datos simulados: Pre partido, En vivo, Mercados, Estadísticas, Perfil, Favoritos, Mis partidos y Presets. Las preferencias, favoritos, partidos seguidos y presets persisten en IndexedDB. No se consulta API-Football.
+La implementación actual ofrece los módulos navegables con datos simulados: Pre partido, En vivo, Mercados, Estadísticas, Perfil, Favoritos, Mis partidos y Presets. El motor implementa muestras por competición y temporada, separación por condición local/visitante, deduplicación por partido, cuota justa, valor, estadísticas, PPG, rachas y filtros numéricos. Las preferencias, favoritos, partidos seguidos, perfiles y presets persisten en IndexedDB. No se consulta API-Football.
 
-La página de referencia estaba en mantenimiento al iniciar el trabajo (12 de diciembre de 2026); el README público permite identificar sus flujos principales, pero no validar la reproducción fiel de cada pantalla y comportamiento. La UI aquí es original y no utiliza código, imágenes ni recursos de la referencia. Se debe contrastar de nuevo cuando el sitio esté disponible.
+La referencia y su documentación pública se consultaron para definir estos flujos. Esta edición local usa datos ficticios, con código e interfaz propios; no contiene datos reales de apuestas.
 
 ## Desarrollo
 
@@ -25,4 +25,4 @@ IndexedDB solo almacena información en el perfil local del navegador. No sincro
 
 ## Publicación
 
-`.github/workflows/pages.yml` compila y despliega en GitHub Pages cuando hay push a `main`. Vite usa `/bet-practice-analisis/` como base en GitHub Actions. Para publicar: crear el repositorio privado `iltradata/bet-practice-analisis`, subir el contenido a `main`, y habilitar GitHub Pages con el origen GitHub Actions en sus ajustes. La URL prevista es `https://iltradata.github.io/bet-practice-analisis/`. No se crea el repositorio, no se publica el código ni se habilita Pages sin autenticación/autorización de GitHub. El repositorio debe permanecer privado durante el desarrollo.
+El repositorio independiente `iltradata/bet-practice-analisis` se mantiene privado y el workflow de GitHub Actions compila y solicita el despliegue a GitHub Pages en cada push a `main`. Vite usa `/bet-practice-analisis/` como base. La cuenta actualmente muestra que GitHub Pages para este repositorio privado requiere un plan superior o cambiar la visibilidad a pública. No se cambió el plan ni la visibilidad; por tanto, la dirección `https://iltradata.github.io/bet-practice-analisis/` todavía no sirve la aplicación. La publicación queda pendiente de habilitar Pages con un plan compatible o de autorizar que el repositorio pase a ser público.
