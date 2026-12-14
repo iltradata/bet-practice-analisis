@@ -16,13 +16,28 @@ export type AdminSummary = {
   total_users: number
   users_by_status: Record<Exclude<AccessStatus, 'none'>, number>
   by_platform: Record<Platform, Record<Exclude<AccessStatus, 'none'>, number>>
+  email?: { provider: string | null; verification_available: boolean; admin_notifications_available: boolean }
 }
-export type AccessEvent = { platform: Platform | null; action: string; from_status: string | null; to_status: string | null; actor: string; created_at: string }
+export type AccessEvent = { platform: string | null; action: string; from_status: string | null; to_status: string | null; actor: string; created_at: string }
 export type AdminAction = 'approve' | 'reject' | 'suspend' | 'reactivate' | 'revoke'
 
 export const PLATFORM_NAMES: Record<Platform, string> = { betpractice: 'BET PRACTICE', scanner: 'ESCÁNER' }
 export const STATUS_NAMES: Record<AccessStatus, string> = {
   none: 'Sin solicitud', pending: 'Pendiente', approved: 'Aprobado', rejected: 'Rechazado', suspended: 'Suspendido', revoked: 'Revocado',
+}
+
+export const EVENT_NAMES: Record<string, string> = {
+  request_verified: 'Solicitud verificada', approve: 'Aprobado', reject: 'Rechazado', suspend: 'Suspendido',
+  reactivate: 'Reactivado', revoke: 'Revocado',
+  admin_notified: 'Aviso enviado al propietario', admin_notification_failed: 'Aviso al propietario NO enviado (error de correo)',
+  admin_notification_not_configured: 'Aviso al propietario no enviado (correo sin configurar)',
+  user_notified: 'Aviso enviado al solicitante', user_notification_failed: 'Aviso al solicitante NO enviado (error de correo)',
+  user_notification_not_configured: 'Aviso al solicitante no enviado (correo sin configurar)',
+}
+
+export function platformLabel(value: string | null): string {
+  if (!value) return '—'
+  return value.split(',').map(p => PLATFORM_NAMES[p as Platform] ?? p).join(' + ')
 }
 
 export class AccessApiError extends Error {

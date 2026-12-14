@@ -29,3 +29,6 @@
 .ag-empty{padding:16px}.ag-history{border:1px solid #2b2e2a;border-radius:10px;padding:14px;background:var(--ag-panel,#141615)}.ag-history h3{margin:0;font-size:13px}.ag-history ul{margin:10px 0 0;padding-left:18px;display:grid;gap:5px;font-size:12px;color:#c2c4ba}
 .ag-session{display:flex;align-items:center;gap:8px;font-size:11px;color:#9a9c94}
 @media (max-width:900px){.ag-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.ag-card{padding:20px}}
+.ag-mailstatus{margin:0 0 14px;padding:10px 12px;border-radius:10px;font-size:13px;border:1px solid}
+.ag-mailstatus.ok{border-color:#2f6b3a;color:#9be3a6}
+.ag-mailstatus.warn{border-color:#7a5a1e;color:#f3c76b}

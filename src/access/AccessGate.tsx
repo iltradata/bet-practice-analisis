@@ -145,7 +145,7 @@ function AccessScreen({ api, me, platform, title, subtitle, emailAvailable, onCh
             <strong>{status === 'pending' ? 'Solicitud verificada · PENDIENTE' : `Acceso ${STATUS_NAMES[status].toUpperCase()}`}</strong>
             <span>
               {status === 'pending'
-                ? `Tu correo ${me.email} fue verificado. El propietario debe aprobar tu acceso a ${PLATFORM_NAMES[platform]}; esta pantalla no concede acceso.`
+                ? `Tu correo ${me.email} fue verificado y tu solicitud se envió al propietario, que debe aprobar tu acceso a ${PLATFORM_NAMES[platform]}. Esta pantalla no concede acceso; si el envío de correos está activo recibirás un aviso con la decisión.`
                 : status === 'rejected'
                   ? `La solicitud de ${me.email} para ${PLATFORM_NAMES[platform]} fue rechazada.`
                   : `El acceso de ${me.email} a ${PLATFORM_NAMES[platform]} está bloqueado (${STATUS_NAMES[status].toLowerCase()}).`}

@@ -17,6 +17,7 @@
 | Frontends con acceso | ✅ Pantalla de solicitud/espera/bloqueo y sección **Gestión de accesos** (solo propietario) en Escáner y Bet Practice; Bet Practice usa `/api/v1/betpractice/*` con `credentials: 'include'` |
 | Respaldo JSON | ✅ Incluye favoritos reales y modo Demo/Reales; compatible con respaldos previos; validación completa antes de escribir |
 | Pruebas misión final | ✅ Backend unittest completo (incluye 17 de accesos) · Bet Practice 32 vitest + build · Escáner build · flujo local en navegador (solicitud → código → pendiente → aprobación solo BP → acceso → revocación → bloqueo 401; presets en modo real; export/import válido y corrupto; persistencia; móvil) |
+| Correo Gmail y avisos | ✅ Proveedor `smtp` (Gmail, STARTTLS) y `gmail_api` (HTTPS); Resend eliminado; aviso al propietario por cada solicitud verificada y al solicitante al aprobar/rechazar; resultado en el historial; backend 196 pruebas OK con correo simulado |
 | Verificación producción | ✅ H2H: `head_to_head` requested_size 10, sample 10; `/api/v1/quota` y `/api/v1/admin/quota` → 401; odds con parámetro inválido → 422; Escáner frontend carga 829 partidos |
 
 ## Cómo continuar
@@ -30,6 +31,6 @@
 
 - Mercados distintos de Más de 0,5 HT se muestran como no disponibles (el backend no calcula muestra real para ellos).
 - En vivo real no tiene xG/tiros: solo estado, minuto y marcador.
-- Envío de correos: requiere configurar en Railway `ACCESS_EMAIL_PROVIDER`, `ACCESS_EMAIL_FROM` y `RESEND_API_KEY` (o `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_SECURITY`). Sin ellas la solicitud responde 503 y la pantalla lo indica.
+- Envío de correos (Gmail del propietario, sin Resend ni dominio): configurar en Railway `ACCESS_EMAIL_PROVIDER=smtp`, `ACCESS_EMAIL_FROM`, `ACCESS_ADMIN_EMAIL`, `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_SECURITY=starttls`, `SMTP_USERNAME`, `SMTP_PASSWORD` (contraseña de aplicación). Railway Hobby bloquea SMTP saliente: si falla, usar `ACCESS_EMAIL_PROVIDER=gmail_api` con `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN`. Sin configuración la solicitud responde 503 y la pantalla lo indica (detalle en README del Escáner).
 - Safari / bloqueo total de cookies de terceros: la sesión puede no persistir; solución definitiva: dominio propio común.
 - El ingreso del propietario en producción usa la credencial privada existente (`ILTRA_DATA_ADMIN_TOKEN`); no se probó en producción porque no se leyó el secreto.

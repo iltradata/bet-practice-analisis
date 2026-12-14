@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  createAccessApi, formatDate, PLATFORM_NAMES, STATUS_NAMES,
+  createAccessApi, EVENT_NAMES, formatDate, PLATFORM_NAMES, platformLabel, STATUS_NAMES,
   type AccessEvent, type AdminAction, type AdminSummary, type AdminUser, type Platform,
 } from './accessApi'
 
@@ -97,6 +97,13 @@ export function AccessAdmin({ apiBase }: { apiBase: string }) {
         {cards.map(([label, value]) => <div key={label} className="ag-stat"><span>{label}</span><strong>{value ?? '—'}</strong></div>)}
       </div>
 
+      {summary?.email && (
+        <p className={`ag-mailstatus ${summary.email.verification_available ? 'ok' : 'warn'}`}>
+          Correo: {summary.email.verification_available ? `activo (${summary.email.provider})` : 'sin configurar — nadie puede solicitar acceso'}
+          {' · '}Avisos al propietario: {summary.email.admin_notifications_available ? 'activos' : 'inactivos (falta ACCESS_ADMIN_EMAIL o el correo)'}
+        </p>
+      )}
+
       <form className="ag-filters" onSubmit={e => { e.preventDefault(); void load() }}>
         <input type="search" placeholder="Buscar por correo" value={query} onChange={e => setQuery(e.target.value)} maxLength={254} />
         <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} aria-label="Estado">
@@ -143,8 +150,8 @@ export function AccessAdmin({ apiBase }: { apiBase: string }) {
           <div className="ag-row ag-between"><h3>Historial · {history.user.email}</h3><button type="button" className="ag-link" onClick={() => setHistory(null)}>Cerrar</button></div>
           <ul>
             {history.events.map((e, i) => (
-              <li key={i}>{formatDate(e.created_at)} · {e.platform ? PLATFORM_NAMES[e.platform] : '—'} · {e.action}
-                {' '}({e.from_status ?? '—'} → {e.to_status ?? '—'}) · {e.actor}</li>
+              <li key={i}>{formatDate(e.created_at)} · {platformLabel(e.platform)} · {EVENT_NAMES[e.action] ?? e.action}
+                {e.to_status ? ` (${e.from_status ?? '—'} → ${e.to_status})` : ''} · {e.actor}</li>
             ))}
           </ul>
         </div>
