@@ -36,11 +36,11 @@ En modo real:
 
 | Módulo | Fuente | Endpoint |
 | --- | --- | --- |
-| Pre partido | Agenda real del día | `GET /api/v1/scanner` |
-| En vivo | Estado, minuto y marcador reales (caché de 60 s; auto-actualización opcional cada 90 s, máx. 15 min) | `GET /api/v1/scanner` |
-| Mercados | Más de 0,5 HT con la muestra real deduplicada de los siete indicadores del Escáner; el resto se marca **no disponible** | `GET /api/v1/scanner/analysis` |
+| Pre partido | Agenda real del día | `GET /api/v1/betpractice/fixtures` |
+| En vivo | Estado, minuto y marcador reales (caché de 60 s; auto-actualización opcional cada 90 s, máx. 15 min) | `GET /api/v1/betpractice/fixtures` |
+| Mercados | Más de 0,5 HT con la muestra real deduplicada de los siete indicadores del Escáner; el resto se marca **no disponible** | `GET /api/v1/betpractice/analysis` |
 | Cuotas | Cuotas prepartido del proveedor por casa y mercado (caché de 15 min) | `GET /api/v1/betpractice/odds` |
-| Estadísticas | Estadísticas HT por equipo | `GET /api/v1/scanner/fixtures/{id}/stats` |
+| Estadísticas | Estadísticas HT por equipo | `GET /api/v1/betpractice/fixtures/{id}/stats` |
 | Favoritos | Instantánea local de partidos reales (IndexedDB) | — |
 | Mis partidos | Registro local con etiqueta REAL/DEMO y liquidación manual | — |
 | Presets / Perfil | Locales; Perfil incluye la selección de modo | — |
@@ -49,9 +49,20 @@ Las consultas se hacen una vez por fecha y bajo demanda por partido (botones exp
 
 La URL del backend se puede cambiar en compilación con `VITE_API_BASE_URL`.
 
+## Acceso
+
+La aplicación muestra primero una pantalla de **solicitud de acceso** (sistema centralizado en el backend ILTRA DATA, compartido con el Escáner):
+
+1. El visitante ingresa su correo y elige BET PRACTICE, ESCÁNER o ambas.
+2. Recibe un código de un solo uso; al verificarlo la solicitud queda **PENDIENTE** (la verificación no concede acceso).
+3. El propietario aprueba o rechaza cada plataforma por separado en **Gestión de accesos** (visible solo para el propietario, en ambas apps).
+4. Suspendido o revocado → acceso bloqueado y sesiones invalidadas.
+
+La sesión es una cookie HttpOnly del backend; esta app no guarda credenciales ni tokens en el navegador. El acceso del propietario usa la credencial privada existente del backend, que solo se envía para abrir la sesión y no se almacena. Los endpoints de datos reales están protegidos en el backend (no solo ocultos en la interfaz). Navegadores que bloquean todas las cookies de terceros (p. ej. Safari) pueden requerir permitirlas para este sitio.
+
 ## Datos y seguridad
 
-GitHub Pages entrega solo recursos estáticos públicos; por eso la app no incluye ninguna clave. Perfiles, favoritos, seguimientos, presets y caché permanecen en el navegador (IndexedDB). El panel **Perfil → Respaldo** descarga o restaura un archivo JSON local; restaurar reemplaza los datos locales existentes.
+GitHub Pages entrega solo recursos estáticos públicos; por eso la app no incluye ninguna clave. Perfiles, favoritos, seguimientos, presets y caché permanecen en el navegador (IndexedDB). El panel **Perfil → Respaldo** descarga o restaura un archivo JSON local (`bet-practice-local-backup-v1`) que incluye favoritos demo y **favoritos reales**, Mis partidos (con origen REAL/DEMO), perfiles, presets y el **modo Demo/Reales**. Los respaldos anteriores sin esos campos siguen siendo válidos y conservan los valores actuales. El archivo se valida por completo antes de tocar IndexedDB: si está corrupto se rechaza y los datos actuales no se modifican.
 
 ## Desarrollo
 

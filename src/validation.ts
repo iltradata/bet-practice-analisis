@@ -8,7 +8,9 @@ import type {
   Preset,
   SeasonWindow,
   VenueFilter,
+  ViewMode,
 } from './domain';
+import type { RealFixture } from './realApi';
 import { createEmptyRanges } from './domain';
 
 export type BackupPayload = {
@@ -24,8 +26,23 @@ export type BackupPayload = {
     history?: HistoricalMatch[];
     updatedAt?: string;
     dataSource?: DataSourceMode;
+    realFavorites?: RealFixture[];
+    viewMode?: ViewMode;
   };
 };
+
+function isValidRealFixture(raw: unknown): raw is RealFixture {
+  if (!isObject(raw)) return false;
+  if (!isFiniteNumber(raw.id) || !Number.isInteger(raw.id) || raw.id <= 0) return false;
+  if (!isNonEmptyString(raw.date) || Number.isNaN(Date.parse(raw.date))) return false;
+  if (!isNonEmptyString(raw.competition)) return false;
+  const status = raw.status, home = raw.home_team, away = raw.away_team, goals = raw.goals;
+  if (!isObject(status) || !isNonEmptyString(status.short) || typeof status.long !== 'string') return false;
+  if (!isObject(home) || !isNonEmptyString(home.name) || !isObject(away) || !isNonEmptyString(away.name)) return false;
+  if (!isObject(goals)) return false;
+  const goalOk = (v: unknown) => v === null || (isFiniteNumber(v) && Number.isInteger(v) && v >= 0);
+  return goalOk(goals.home) && goalOk(goals.away);
+}
 
 const VALID_VENUES: VenueFilter[] = ['home', 'away', 'both', 'ignore'];
 const VALID_SAMPLES: SeasonWindow[] = ['last_8', 'current', 'current_plus_1', 'current_plus_2', 'current_plus_3'];
@@ -63,6 +80,7 @@ function isValidBet(raw: unknown): raw is Bet {
   if (!isFiniteNumber(raw.stake) || raw.stake <= 0) return false;
   if (!isNonEmptyString(raw.createdAt) || Number.isNaN(Date.parse(raw.createdAt))) return false;
   if (raw.status != null && !VALID_BET_STATUSES.includes(raw.status as BetStatus)) return false;
+  if (raw.source != null && raw.source !== 'demo' && raw.source !== 'imported' && raw.source !== 'real') return false;
   return true;
 }
 
@@ -143,6 +161,12 @@ export function validateBackupPayload(raw: unknown): { ok: true; payload: Backup
   if (d.dataSource != null && d.dataSource !== 'demo' && d.dataSource !== 'imported') {
     return { ok: false, error: 'Origen de datos inválido en el respaldo.' };
   }
+  if (d.realFavorites != null && (!Array.isArray(d.realFavorites) || !d.realFavorites.every(isValidRealFixture))) {
+    return { ok: false, error: 'Los favoritos reales del respaldo contienen partidos inválidos.' };
+  }
+  if (d.viewMode != null && d.viewMode !== 'demo' && d.viewMode !== 'real') {
+    return { ok: false, error: 'Modo de datos (Demo/Reales) inválido en el respaldo.' };
+  }
 
   const normalizedPresets: Preset[] = d.presets.map(p => ({
     ...p,
@@ -164,6 +188,10 @@ export function validateBackupPayload(raw: unknown): { ok: true; payload: Backup
         history: d.history ?? undefined,
         updatedAt: typeof d.updatedAt === 'string' ? d.updatedAt : new Date().toISOString(),
         dataSource: d.dataSource ?? undefined,
+        realFavorites: Array.isArray(d.realFavorites)
+          ? [...new Map((d.realFavorites as RealFixture[]).map(f => [f.id, f])).values()]
+          : undefined,
+        viewMode: (d.viewMode as ViewMode | undefined) ?? undefined,
       },
     },
   };

@@ -89,7 +89,8 @@ describe('realApi client', () => {
     vi.stubGlobal('fetch', fetchMock);
     await realApi.analysis(77);
     const url = String(fetchMock.mock.calls[0][0]);
-    expect(url).toContain('/api/v1/scanner/analysis');
+    expect(url).toContain('/api/v1/betpractice/analysis');
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ credentials: 'include' });
     expect(url).toContain('fixture_id=77');
     expect(url).not.toContain('api-sports');
   });

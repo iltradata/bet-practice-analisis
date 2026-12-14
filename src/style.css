@@ -18,3 +18,4 @@ table,.summary-card strong{font-variant-numeric:tabular-nums}.red-text{color:#ee
 .real-layout>*{min-width:0}.real-detail{overflow-x:auto}.real-detail .mini-table{min-width:520px}.real-detail .panel-title{margin-bottom:8px}.real-table td:nth-child(2) .teams{min-width:0}@media (max-width:1280px){.real-layout.with-detail{grid-template-columns:1fr}}
 .real-block>.source-badge,.real-toolbar-row .source-badge{justify-self:start;width:max-content}.real-detail td small.muted{display:block;white-space:normal;max-width:220px;margin-top:4px}
 .real-toolbar{overflow:hidden}.real-toolbar .muted{white-space:normal;word-break:break-word}@media (max-width:700px){.real-toolbar .filters{flex-direction:column;align-items:stretch}.real-toolbar .filters select,.real-toolbar .searchbox{width:100%;min-width:0;flex:none}.real-toolbar .filters .btn{width:100%}}
+.ag-screen,.ag-admin{--ag-accent:#82df69;--ag-accent-soft:#1d2a1f;--ag-panel:#151a16;--ag-bg:#101311}

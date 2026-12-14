@@ -129,3 +129,62 @@ describe('importación CSV/JSON y fechas multi-día', () => {
     expect(quote.house).toBe('Pinnacle');
   });
 });
+
+describe('respaldo v1 con favoritos reales y modo Demo/Reales', () => {
+  const base = () => ({
+    format: 'bet-practice-local-backup-v1',
+    exportedAt: '2026-12-13T12:00:00Z',
+    data: {
+      favoriteIds: [],
+      bets: [
+        { fixtureId: 1581586, marketId: 'real:Goals Over/Under First Half:Over 0.5', bookmaker: 'Pinnacle', odds: 1.25, stake: 1,
+          createdAt: '2026-12-13T12:00:00Z', status: 'pending', source: 'real' },
+      ],
+      profiles: [defaultProfile],
+      profile: defaultProfile,
+      presets: [],
+      fixtures: buildSeedFixtures().slice(0, 1),
+    } as Record<string, unknown>,
+  });
+  const realFixture = {
+    id: 1581586, date: '2026-12-14T10:30:00+00:00', status: { short: 'NS', long: 'Not Started', elapsed: null },
+    competition: 'Premier League', country: 'Armenia', country_code: 'AM', round: null,
+    home_team: { id: 1, name: 'Van', logo: null }, away_team: { id: 2, name: 'Alashkert', logo: null }, goals: { home: null, away: null },
+  };
+
+  it('acepta respaldos anteriores sin campos nuevos (compatibilidad)', () => {
+    const res = validateBackupPayload(base());
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.payload.data.realFavorites).toBeUndefined();
+      expect(res.payload.data.viewMode).toBeUndefined();
+    }
+  });
+
+  it('incluye favoritos reales (deduplicados) y el modo seleccionado', () => {
+    const sample = base();
+    sample.data.realFavorites = [realFixture, realFixture];
+    sample.data.viewMode = 'real';
+    const res = validateBackupPayload(sample);
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.payload.data.realFavorites).toHaveLength(1);
+      expect(res.payload.data.viewMode).toBe('real');
+    }
+  });
+
+  it('rechaza favoritos reales corruptos, modo inválido y origen de registro inválido', () => {
+    const corrupt = base();
+    corrupt.data.realFavorites = [{ ...realFixture, goals: { home: -1, away: 0 } }];
+    expect(validateBackupPayload(corrupt).ok).toBe(false);
+    const missing = base();
+    missing.data.realFavorites = [{ id: 5 }];
+    expect(validateBackupPayload(missing).ok).toBe(false);
+    const mode = base();
+    mode.data.viewMode = 'live';
+    expect(validateBackupPayload(mode).ok).toBe(false);
+    const bet = base();
+    (bet.data.bets as Record<string, unknown>[])[0].source = 'hacked';
+    expect(validateBackupPayload(bet).ok).toBe(false);
+  });
+});

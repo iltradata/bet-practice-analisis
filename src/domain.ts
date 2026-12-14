@@ -76,7 +76,8 @@ export type Page =
   | 'Perfil'
   | 'Favoritos'
   | 'Mis partidos'
-  | 'Presets';
+  | 'Presets'
+  | 'Gestión de accesos';
 
 export type BetStatus = 'pending' | 'won' | 'lost' | 'void';
 

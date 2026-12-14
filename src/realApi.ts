@@ -88,7 +88,7 @@ export type RealTeamStats = {
 export type RealFixtureStats = { fixture_id: number; market: string; teams: RealTeamStats[] };
 
 export class RealApiError extends Error {
-  constructor(message: string, readonly kind: 'connection' | 'provider' | 'rate_limit', readonly retryAfter: number | null = null) {
+  constructor(message: string, readonly kind: 'connection' | 'provider' | 'rate_limit' | 'unauthorized', readonly retryAfter: number | null = null) {
     super(message);
     this.name = 'RealApiError';
   }
@@ -99,7 +99,7 @@ async function getJson<T>(path: string, params: Record<string, string | number>,
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, String(v));
   let response: Response;
   try {
-    response = await fetch(url, { signal, headers: { Accept: 'application/json' } });
+    response = await fetch(url, { signal, credentials: 'include', headers: { Accept: 'application/json' } });
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') throw err;
     throw new RealApiError('No se pudo conectar con el backend de datos reales.', 'connection');
@@ -119,7 +119,8 @@ async function getJson<T>(path: string, params: Record<string, string | number>,
           ? detail
           : `El backend respondió con estado ${response.status}.`;
     const retry = Number(response.headers.get('Retry-After'));
-    throw new RealApiError(message, response.status === 429 ? 'rate_limit' : 'provider', Number.isFinite(retry) && retry > 0 ? retry : null);
+    const kind = response.status === 429 ? 'rate_limit' : response.status === 401 || response.status === 403 ? 'unauthorized' : 'provider';
+    throw new RealApiError(message, kind, Number.isFinite(retry) && retry > 0 ? retry : null);
   }
   if (!body || typeof body !== 'object') throw new RealApiError('El backend devolvió una respuesta inválida.', 'provider');
   return body as T;
@@ -127,12 +128,12 @@ async function getJson<T>(path: string, params: Record<string, string | number>,
 
 export const realApi = {
   fixtures: (date: string, signal?: AbortSignal) =>
-    getJson<RealFixturesResponse>('/api/v1/scanner', { date, timezone: REAL_TIMEZONE }, signal),
+    getJson<RealFixturesResponse>('/api/v1/betpractice/fixtures', { date, timezone: REAL_TIMEZONE }, signal),
   analysis: (fixtureId: number, signal?: AbortSignal) =>
-    getJson<RealAnalysis>('/api/v1/scanner/analysis', { fixture_id: fixtureId, timezone: REAL_TIMEZONE, history_source: 'api' }, signal),
+    getJson<RealAnalysis>('/api/v1/betpractice/analysis', { fixture_id: fixtureId, timezone: REAL_TIMEZONE }, signal),
   odds: (fixtureId: number, signal?: AbortSignal) => getJson<RealOdds>('/api/v1/betpractice/odds', { fixture_id: fixtureId }, signal),
   stats: (fixtureId: number, signal?: AbortSignal) =>
-    getJson<RealFixtureStats>(`/api/v1/scanner/fixtures/${fixtureId}/stats`, { timezone: REAL_TIMEZONE }, signal),
+    getJson<RealFixtureStats>(`/api/v1/betpractice/fixtures/${fixtureId}/stats`, { timezone: REAL_TIMEZONE }, signal),
 };
 
 // ---------- Cálculos puros (probados en realApi.test.ts) ----------

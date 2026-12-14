@@ -13,7 +13,9 @@ import {
   Menu,
   RefreshCw,
   Search,
+  LogOut,
   Settings,
+  Users,
   SlidersHorizontal,
   Star,
   X,
@@ -50,7 +52,9 @@ import { PresetPage } from './components/PresetPage';
 import { ProfilePage } from './components/ProfilePage';
 import { StatsDashboard } from './components/StatsDashboard';
 import { RealDataView } from './components/RealDataView';
-import { REAL_API_BASE } from './realApi';
+import { AccessAdmin } from './access/AccessAdmin';
+import type { AccessContext } from './access/AccessGate';
+import { REAL_API_BASE, type RealFixture } from './realApi';
 
 const nav: { name: Page; icon: typeof CalendarDays }[] = [
   { name: 'Pre partido', icon: CalendarDays },
@@ -67,12 +71,13 @@ const nav: { name: Page; icon: typeof CalendarDays }[] = [
 const CACHE_TTL_MS = 30 * 60 * 1000;
 const REAL_PAGES: Page[] = ['Pre partido', 'En vivo', 'Mercados', 'Cuotas', 'Estadísticas', 'Favoritos'];
 
-export default function App() {
+export default function App({ access }: { access: AccessContext }) {
   const [page, setPage] = useState<Page>('Pre partido');
   const [fixtures, setFixtures] = useState<Fixture[]>(initialFixtures);
   const [historicalMatches, setHistoricalMatches] = useState<HistoricalMatch[]>(initialHistory);
   const [dataSource, setDataSource] = useState<DataSourceMode>('demo');
   const [viewMode, setViewMode] = useState<ViewMode>('demo');
+  const [realDataVersion, setRealDataVersion] = useState(0);
   const [favoriteIds, setFavoriteIds] = useState<number[]>([]);
   const [bets, setBets] = useState<Bet[]>([]);
   const [profiles, setProfiles] = useState<AnalysisProfile[]>([defaultProfile]);
@@ -654,6 +659,8 @@ export default function App() {
         history: historicalMatches,
         updatedAt,
         dataSource,
+        realFavorites: await getValue('favorites', 'realFixtures', [] as RealFixture[]),
+        viewMode,
       },
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
@@ -688,7 +695,12 @@ export default function App() {
         persist('settings', 'dataSource', nextSource),
         persist('cache', 'fixtures', { data: d.fixtures, updatedAt: nextUpdatedAt }),
         persist('cache', 'history', { data: nextHistory, updatedAt: nextUpdatedAt }),
+        // Older backups have no real favorites / mode: the current values are kept.
+        ...(d.realFavorites ? [persist('favorites', 'realFixtures', d.realFavorites)] : []),
+        ...(d.viewMode ? [persist('settings', 'viewMode', d.viewMode)] : []),
       ]);
+      if (d.viewMode) setViewMode(d.viewMode);
+      setRealDataVersion(v => v + 1);
 
       setFavoriteIds(d.favoriteIds);
       setBets(d.bets);
@@ -788,7 +800,7 @@ export default function App() {
     Favoritos: ['Favoritos · Datos reales', 'Partidos reales guardados en este navegador.'],
   };
   const realHeading = viewMode === 'real' && REAL_PAGES.includes(page) ? realHeadings[page] : undefined;
-  const pageHeading = realHeading ? realHeading[0] :
+  const pageHeading = page === 'Gestión de accesos' ? 'Gestión de accesos' : realHeading ? realHeading[0] :
     page === 'Pre partido'
       ? 'Cuotas reales · Pre partido'
       : page === 'En vivo'
@@ -797,7 +809,7 @@ export default function App() {
           ? 'Comparador de cuotas'
           : page;
 
-  const pageDescription = realHeading ? realHeading[1] :
+  const pageDescription = page === 'Gestión de accesos' ? 'Solicitudes verificadas y permisos independientes por plataforma.' : realHeading ? realHeading[1] :
     page === 'Pre partido'
       ? 'Compara cuotas históricas, estadísticas y rachas en las competiciones seleccionadas.'
       : page === 'En vivo'
@@ -813,7 +825,7 @@ export default function App() {
                 : 'Configura perfiles, filtros y vistas guardadas.';
 
   const realPage = viewMode === 'real' && REAL_PAGES.includes(page);
-  const showStandardTable = !realPage && page !== 'Perfil' && page !== 'Presets' && page !== 'Estadísticas' && page !== 'Mis partidos';
+  const showStandardTable = !realPage && page !== 'Gestión de accesos' && page !== 'Perfil' && page !== 'Presets' && page !== 'Estadísticas' && page !== 'Mis partidos';
 
   const dateDisplay = (() => {
     const [y, m, d] = selectedDate.split('-').map(Number);
@@ -849,7 +861,7 @@ export default function App() {
 
         <div className="workspace">ANÁLISIS DE FÚTBOL</div>
         <nav>
-          {nav.map(({ name, icon: Icon }) => (
+          {[...nav, ...(access.me.is_admin ? [{ name: 'Gestión de accesos' as Page, icon: Users }] : [])].map(({ name, icon: Icon }) => (
             <button
               type="button"
               key={name}
@@ -872,8 +884,11 @@ export default function App() {
           <span className="avatar">BP</span>
           <div>
             <b>{profile.name}</b>
-            <small>Perfil guardado en este dispositivo</small>
+            <small>{access.me.is_admin ? 'Propietario' : access.me.email}</small>
           </div>
+          <button type="button" className="icon" onClick={() => void access.logout()} title="Cerrar sesión" aria-label="Cerrar sesión">
+            <LogOut size={16} />
+          </button>
           <button type="button" className="icon" onClick={() => setPage('Perfil')} title="Ajustes">
             <Settings size={17} />
           </button>
@@ -996,6 +1011,7 @@ export default function App() {
 
           {realPage && (
             <RealDataView
+              key={realDataVersion}
               page={page}
               date={selectedDate}
               search={search}
@@ -1006,6 +1022,8 @@ export default function App() {
               notify={notify}
             />
           )}
+
+          {page === 'Gestión de accesos' && access.me.is_admin && <AccessAdmin apiBase={REAL_API_BASE} />}
 
           {page === 'Perfil' && (
             <section className="panel mode-panel">
