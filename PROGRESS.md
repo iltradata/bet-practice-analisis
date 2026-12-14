@@ -69,6 +69,17 @@ Limitaciones del proveedor: sin cuotas históricas (backtesting con cuota fija d
 | Escáner | 53 % (motor original; 55/40/33/55/50/67/70). La referencia muestra 56 % con su propio cálculo; no se ajustó |
 | Pruebas | Backend 227 · BET PRACTICE 63 + tsc + build · Escáner build |
 
+## Tabla Más de 0,5 HT, cuatro casas y buscador en español (2026-12-14)
+
+| Bloque | Estado |
+| --- | --- |
+| Tabla principal | 7 columnas fijas: Partido · Más de 0,5 HT · Goles tot. · Goles 1T · HT Over 0,5 · HT Under 0,5 · Criterios (con Escáner, Solo competición, Partidos, Muestra). Sin mercados FT ni 1X2 |
+| Cuotas | Solo Betano, Rushbet, BetPlay y 1xBet (`src/studio/bookmakers.ts`), por nombre exacto del proveedor; mercado exacto «Goals Over/Under First Half» (id 6) + «Over 0.5». Mejor cuota = precio más alto de las cuatro. Valor = (casa / justa − 1) × 100 |
+| Disponibilidad real (14/12/26, Espanyol–Celta y Eldense–Andorra) | Betano (id 32) y 1xBet (id 11) sí; Rushbet y BetPlay no aparecen en la respuesta de API-Football → «NO DISPONIBLE» |
+| Buscador | `src/studio/competitions.ts`: catálogo por league.id (nombre en español solo si id y nombre del proveedor coinciden), países en español, alias y gentilicios, sin acentos ni mayúsculas |
+| Tarjetas del Escáner | Racha máxima con gol 1T añadida (campo `goal_record` del backend, misma muestra que el récord sin gol) |
+| Pruebas | Backend 228 · BET PRACTICE 77 + tsc + build · Escáner build |
+
 ## Cómo continuar## Cómo continuar
 
 - Backend: `cd backend; .\.venv\Scripts\python.exe -m unittest discover -v`

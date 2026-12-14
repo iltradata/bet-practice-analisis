@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { HOUSES } from '../bookmakers';
 import { Star, Ticket } from 'lucide-react';
 import type { RealFixtureStats, RealOdds } from '../../realApi';
 import { loadLeagues, loadOdds, loadStats, useFixtures, useHistories, type LeagueInfo, type StudioFixture } from '../data';
@@ -351,7 +352,7 @@ function OddsTab({ odds, a, onLoad }: { odds: RealOdds | null; a: { estimates: M
   if (!odds) return <section className="st-card"><Empty title="Cuotas no cargadas" /><button type="button" className="st-btn primary" onClick={onLoad}>Cargar cuotas del proveedor</button></section>;
   if (!odds.bookmakers.length) return <Notice kind="info">El proveedor no tiene cuotas para este partido (respuesta vacía válida).</Notice>;
   const markets = MARKETS.filter(m => bookOddsFor(odds, m).length);
-  const books = odds.bookmakers.map(b => b.name);
+  const books = HOUSES.map(h => h.label); // solo las cuatro casas autorizadas
   return (
     <section className="st-card st-scroll-x">
       <h3>Comparador de cuotas · actualizado {stamp(odds.provider_updated_at ?? odds.updated_at)}</h3>

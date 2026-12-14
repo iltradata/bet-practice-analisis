@@ -8,6 +8,7 @@ import { cachedScanner, loadScanner, loadStats, type StudioFixture } from '../da
 import type { MarketDef, TeamIndex } from '../engine';
 import { compareSources, competitionAudit, type CriteriaResult } from '../prematch';
 import { shortDate } from '../ui';
+import { competitionEs, countryEs } from '../competitions';
 
 // ---------- estado de apertura (puro, probado) ----------
 export type PanelState = { open: boolean; fixtureId: number | null };
@@ -102,6 +103,7 @@ function TeamStatsCard({ stats, side }: { stats: RealTeamStats | undefined; side
         <Bar value={pctHt} />
       </div>
       <div className="bp-sc-rows">
+        <div><span>Racha máxima con gol 1T</span><strong>{stats.goal_record ?? '—'}</strong></div>
         <div><span>Récord sin gol 1T</span><strong>{stats.no_goal_record ?? '—'}</strong></div>
         {([['Goles x partido', stats.average_total_goals], ['A favor', stats.average_goals_for], ['En contra', stats.average_goals_against], ['Goles 1T', stats.average_ht_goals]] as const).map(([l, v]) => (
           <div key={l}><span>{l}</span><strong>{v == null ? '—' : v.toFixed(2)}</strong></div>
@@ -125,7 +127,7 @@ export function ScannerView({ fx, analysis, stats, competition, error, loading }
   return (
     <div className="bp-scan">
       <article className="bp-sc-card">
-        <div className="bp-sc-league"><Trophy size={14} aria-hidden="true" /><strong>{fx.competition}</strong></div>
+        <div className="bp-sc-league"><Trophy size={14} aria-hidden="true" /><strong>{competitionEs(fx.league_id, fx.competition)}</strong></div>
         <div className="bp-sc-matchup">
           <div className="bp-sc-team"><Crest name={fx.home_team.name} logo={fx.home_team.logo} /><span>{fx.home_team.name}</span></div>
           <span className="bp-sc-vs">VS</span>
@@ -135,7 +137,7 @@ export function ScannerView({ fx, analysis, stats, competition, error, loading }
           </strong>
         </div>
         <div className="bp-sc-footer">
-          <span><MapPin size={13} aria-hidden="true" />{fx.country ?? '—'}{fx.round ? ` · ${fx.round}` : ''}</span>
+          <span><MapPin size={13} aria-hidden="true" />{countryEs(fx.country)}{fx.round ? ` · ${fx.round}` : ''}</span>
           <span><Clock3 size={13} aria-hidden="true" />{kickoff(fx.date)}</span>
         </div>
 

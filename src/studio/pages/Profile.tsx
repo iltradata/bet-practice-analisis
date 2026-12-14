@@ -1,4 +1,5 @@
 // Perfil: perfiles del usuario (cuota real, PPG, estadísticas, rachas, criterios) y sus favoritos.
+import { HOUSES } from '../bookmakers';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { loadLeagues, type LeagueInfo } from '../data';
 import { DEFAULT_PROFILE, SAMPLE_LABELS, type RealOddsProfile, type SampleMode, type VenueSel } from '../engine';
@@ -11,7 +12,7 @@ const SHORT_SAMPLE: Record<SampleMode, string> = {
   current: 'Temporada actual', current_last: 'Actual + 1', current_2last: 'Actual + 2', last5: 'Últimos 5', last8: 'Últimos 8', last10: 'Últimos 10', last15: 'Últimos 15',
 };
 const VENUE: Record<VenueSel, string> = { both: 'Ambos', home: 'Local', away: 'Visitante' };
-const BOOKS = ['Bet365', 'Pinnacle', '1xBet', 'Betfair', 'Bwin', 'William Hill', 'Unibet', 'Marathonbet'];
+const BOOKS = HOUSES.map(h => h.label); // únicas casas autorizadas
 const TEMPLATES: Omit<RealOddsProfile, 'id'>[] = [
   { name: 'Temp. actual + 1 · Ambos', sample: 'current_last', homeAs: 'both', awayAs: 'both', minSample: 3, method: 'pooled' },
   { name: 'Últimos 8 · Local/Visitante', sample: 'last8', homeAs: 'home', awayAs: 'away', minSample: 3, method: 'pooled' },
@@ -59,11 +60,7 @@ export function Profile() {
     setSelId(list[0].id);
   }
 
-  const tree = useMemo(() => {
-    const m = new Map<string, [number, string][]>();
-    for (const l of leagues) { const c = l.country ?? 'Mundo'; m.set(c, [...(m.get(c) ?? []), [l.id, l.name]]); }
-    return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([country, ls]) => ({ country, leagues: ls.sort((a, b) => a[1].localeCompare(b[1])) }));
-  }, [leagues]);
+  const tree = useMemo(() => leagues.map(l => ({ id: l.id, provider: l.name, country: l.country ?? 'World' })), [leagues]);
 
   return (
     <div className="bp-profile">
@@ -116,7 +113,7 @@ export function Profile() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <Box title="Favoritos · Ligas">
               {leagueErr ? <p className="bp-note">No se pudo cargar la lista de ligas: {leagueErr}</p>
-                : <LeaguePicker tree={tree} selected={draft.favLeagues} onChange={favLeagues => patch({ favLeagues })} />}
+                : <LeaguePicker items={tree} selected={draft.favLeagues} onChange={favLeagues => patch({ favLeagues })} />}
               <p className="bp-note">Las ligas favoritas se calculan solas en Pre partido y forman el filtro «★ Favoritos».</p>
             </Box>
             <Box title={`Favoritos · Mercados (máx. 10)`}>
@@ -131,7 +128,7 @@ export function Profile() {
                 selected={draft.favStreaks} onToggle={id => patch({ favStreaks: draft.favStreaks.includes(id) ? draft.favStreaks.filter(x => x !== id) : draft.favStreaks.length < 3 ? [...draft.favStreaks, id] : draft.favStreaks })} />
             </Box>
             <Box title="Favoritos · Casas de apuestas">
-              <p className="bp-note">La primera marcada es la casa por defecto en Pre partido. «Mejor cuota» toma la más alta entre todas.</p>
+              <p className="bp-note">La primera marcada es la casa por defecto en Pre partido. «Mejor cuota» toma la más alta entre Betano, Rushbet, BetPlay y 1xBet.</p>
               <div className="bp-list">
                 <label><input type="checkbox" checked={!draft.favBooks.length} onChange={() => patch({ favBooks: [] })} />Mejor cuota</label>
                 {BOOKS.map(b => (

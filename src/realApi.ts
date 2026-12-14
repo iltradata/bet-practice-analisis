@@ -112,6 +112,8 @@ export type RealTeamStats = {
   average_goals_against: number | null;
   average_ht_goals: number | null;
   no_goal_record?: number;
+  /** Racha máxima con gol 1T en la misma muestra (backend ≥ esta versión). */
+  goal_record?: number;
   seasons?: number[];
   warning: string | null;
   updated_at: string;

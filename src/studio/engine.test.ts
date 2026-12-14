@@ -123,10 +123,10 @@ describe('backtesting', () => {
 describe('cuotas de casas', () => {
   it('busca la apuesta y etiqueta exactas del proveedor y ordena de mayor a menor', () => {
     const odds = { bookmakers: [
-      { name: 'A', markets: [{ name: 'Goals Over/Under', values: [{ label: 'Over 2.5', odd: 1.9 }] }] },
-      { name: 'B', markets: [{ name: 'Goals Over/Under', values: [{ label: 'Over 2.5', odd: 2.05 }, { label: 'Under 2.5', odd: 1.8 }] }] },
+      { name: 'Betano', markets: [{ name: 'Goals Over/Under', values: [{ label: 'Over 2.5', odd: 1.9 }] }] },
+      { name: '1xBet', markets: [{ name: 'Goals Over/Under', values: [{ label: 'Over 2.5', odd: 2.05 }, { label: 'Under 2.5', odd: 1.8 }] }] },
     ] };
-    expect(bookOddsFor(odds, over25)).toEqual([{ bookmaker: 'B', odd: 2.05 }, { bookmaker: 'A', odd: 1.9 }]);
+    expect(bookOddsFor(odds, over25)).toEqual([{ bookmaker: '1xBet', odd: 2.05 }, { bookmaker: 'Betano', odd: 1.9 }]);
     expect(bookOddsFor(odds, homeWin)).toEqual([]);
   });
 });

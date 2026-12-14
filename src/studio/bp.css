@@ -326,3 +326,20 @@
 .bp-sc-ind span{font-size:10px;color:#8b8c8e}
 .bp-sc-method{font-size:10px;color:#8b8c8e;margin:6px 0}
 @media (max-width:760px){.bp-sc-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.bp-sc-stats-grid{grid-template-columns:1fr}.bp-sc-team{font-size:13px}.bp-sc-index{font-size:22px}}
+
+/* ---- Tabla especializada Más de 0,5 HT ---- */
+.bp-team img{flex:none;width:16px;height:16px;object-fit:contain}
+.bp-team span{flex:1;min-width:0}
+.bp-bk.btn{background:#e8590c}.bp-bk.rsh{background:#6d28d9}.bp-bk.bpl{background:#0f766e}
+.bp-prob{margin-left:5px;font-size:10.5px;color:var(--muted)}
+.bp-na{font-size:10px;font-weight:700;letter-spacing:.03em;color:#b45309}
+.bp-crit{gap:4px}
+.bp-crit-top{display:grid;grid-template-columns:1fr 1fr;gap:6px;align-items:stretch}
+.bp-crit .bp-crit-top .bp-scan-btn{padding:3px 7px}
+.bp-crit .bp-comp{border:1px solid var(--line, #2a2f37);border-radius:7px;min-width:0}
+.bp-crit .bp-comp small{max-width:100%}
+.bp-crit-act{display:flex;gap:5px}
+.bp-crit-act .bp-pill.sm{height:22px;font-size:11px;padding:2px 9px}
+.bp-flag{width:16px;height:12px;object-fit:cover;margin-right:5px;vertical-align:-1px;border-radius:2px}
+.bp-list label.sub{display:flex;align-items:center;gap:4px}
+.bp-list label.sub small{margin-left:auto}

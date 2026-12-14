@@ -1,6 +1,7 @@
 // Motor de cálculo de BET PRACTICE ANÁLISIS (funciones puras).
 // Todo se calcula sobre partidos reales finalizados (marcador final y al descanso del proveedor).
 // Si falta un dato (p. ej. el marcador al descanso), el partido se excluye de ese cálculo: nunca se rellena.
+import { houseQuotes } from './bookmakers';
 
 export type HistTeam = { id: number; name: string | null; logo: string | null };
 export type HistMatch = {
@@ -532,15 +533,7 @@ export function summarize(picks: BacktestPick[], examined: number, skippedNoData
 export type BookOdd = { bookmaker: string; odd: number };
 type OddsLike = { bookmakers: { name: string; markets: { name: string; values: { label: string; odd: number }[] }[] }[] };
 
+/** Ofertas del mercado exacto, SOLO de las cuatro casas autorizadas (Betano, Rushbet, BetPlay, 1xBet). */
 export function bookOddsFor(odds: OddsLike | null | undefined, market: MarketDef): BookOdd[] {
-  if (!odds || !market.odds) return [];
-  const bet = market.odds.bet.toLowerCase();
-  const value = market.odds.value.toLowerCase();
-  const out: BookOdd[] = [];
-  for (const b of odds.bookmakers) {
-    const mk = b.markets.find(x => x.name.toLowerCase() === bet);
-    const v = mk?.values.find(x => x.label.toLowerCase() === value);
-    if (v) out.push({ bookmaker: b.name, odd: v.odd });
-  }
-  return out.sort((a, b) => b.odd - a.odd);
+  return houseQuotes(odds, market).filter(q => q.odd != null).map(q => ({ bookmaker: q.house.label, odd: q.odd as number })).sort((a, b) => b.odd - a.odd);
 }
