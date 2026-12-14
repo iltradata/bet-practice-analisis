@@ -94,6 +94,7 @@ export type Bet = {
   stake: number;
   createdAt: string;
   status?: BetStatus;
+  source?: 'demo' | 'imported' | 'real';
 };
 
 export type RangeValue = { min: string; max: string };
@@ -125,6 +126,7 @@ export type Metric = {
 };
 
 export type DataSourceMode = 'demo' | 'imported';
+export type ViewMode = 'demo' | 'real';
 
 export const BOOKMAKERS = ['Bet365', 'Pinnacle', '1xBet'] as const;
 export const BOOKMAKER_OPTIONS = ['best', ...BOOKMAKERS] as const;

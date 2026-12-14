@@ -28,6 +28,7 @@ import {
   type Bet,
   type BetStatus,
   type DataSourceMode,
+  type ViewMode,
   type Fixture,
   type HistoricalMatch,
   type Metric,
@@ -48,6 +49,8 @@ import { OddsComparatorTable } from './components/OddsComparatorTable';
 import { PresetPage } from './components/PresetPage';
 import { ProfilePage } from './components/ProfilePage';
 import { StatsDashboard } from './components/StatsDashboard';
+import { RealDataView } from './components/RealDataView';
+import { REAL_API_BASE } from './realApi';
 
 const nav: { name: Page; icon: typeof CalendarDays }[] = [
   { name: 'Pre partido', icon: CalendarDays },
@@ -62,12 +65,14 @@ const nav: { name: Page; icon: typeof CalendarDays }[] = [
 ];
 
 const CACHE_TTL_MS = 30 * 60 * 1000;
+const REAL_PAGES: Page[] = ['Pre partido', 'En vivo', 'Mercados', 'Cuotas', 'Estadísticas', 'Favoritos'];
 
 export default function App() {
   const [page, setPage] = useState<Page>('Pre partido');
   const [fixtures, setFixtures] = useState<Fixture[]>(initialFixtures);
   const [historicalMatches, setHistoricalMatches] = useState<HistoricalMatch[]>(initialHistory);
   const [dataSource, setDataSource] = useState<DataSourceMode>('demo');
+  const [viewMode, setViewMode] = useState<ViewMode>('demo');
   const [favoriteIds, setFavoriteIds] = useState<number[]>([]);
   const [bets, setBets] = useState<Bet[]>([]);
   const [profiles, setProfiles] = useState<AnalysisProfile[]>([defaultProfile]);
@@ -165,10 +170,12 @@ export default function App() {
       getValue('settings', 'activeProfile', defaultProfile),
       getValue('presets', 'list', [] as Preset[]),
       getValue('settings', 'dataSource', 'demo' as DataSourceMode),
+      getValue('settings', 'viewMode', 'demo' as ViewMode),
       getValue('cache', 'fixtures', null as { data: Fixture[]; updatedAt: string } | null),
       getValue('cache', 'history', null as { data: HistoricalMatch[]; updatedAt: string } | null),
-    ]).then(([f, b, ps, loadedActive, pr, source, c, h]) => {
+    ]).then(([f, b, ps, loadedActive, pr, source, mode, c, h]) => {
       if (!active) return;
+      setViewMode(mode === 'real' ? 'real' : 'demo');
 
       const resolvedSource: DataSourceMode = source === 'imported' ? 'imported' : 'demo';
       const todayKey = toLocalDateKey(new Date());
@@ -573,6 +580,21 @@ export default function App() {
     notify(`Preset ${p.name} aplicado`);
   }
 
+  async function changeViewMode(mode: ViewMode) {
+    setViewMode(mode);
+    setLeague('Todas');
+    await persist('settings', 'viewMode', mode);
+    notify(mode === 'real' ? 'Modo DATOS REALES: consultas al backend del Escáner bajo demanda.' : 'Modo DATOS DE DEMOSTRACIÓN: sin consultas externas.');
+  }
+
+  async function saveRealBet(record: Bet) {
+    const existing = bets.findIndex(b => b.fixtureId === record.fixtureId && b.marketId === record.marketId && b.source === 'real');
+    const next = existing < 0 ? [...bets, record] : bets.map((b, i) => (i === existing ? record : b));
+    setBets(next);
+    await persist('myMatches', 'bets', next);
+    notify(existing < 0 ? 'Partido real agregado a Mis partidos' : 'Seguimiento real actualizado');
+  }
+
   async function saveTrackedBet(payload: { fixture: Fixture; marketId: string; bookmaker: string; odds: number; stake: number }) {
     const { fixture: f, marketId, bookmaker: house, odds, stake } = payload;
     const marketLabel = marketById(marketId)?.label ?? marketId;
@@ -591,6 +613,7 @@ export default function App() {
       stake,
       createdAt: new Date().toISOString(),
       status: 'pending',
+      source: dataSource,
     };
     const next = existing < 0 ? [...bets, record] : bets.map((b, i) => (i === existing ? record : b));
     setBets(next);
@@ -756,7 +779,16 @@ export default function App() {
     });
   }
 
-  const pageHeading =
+  const realHeadings: Partial<Record<Page, [string, string]>> = {
+    'Pre partido': ['Pre partido · Datos reales', 'Agenda real del proveedor; los mercados se calculan bajo demanda con historial real.'],
+    'En vivo': ['En vivo · Datos reales', 'Estado, minuto y marcador reales del proveedor. Sin señales simuladas.'],
+    Mercados: ['Mercados · Datos reales', 'Solo Más de 0,5 HT tiene muestra histórica real; el resto se marca como no disponible.'],
+    Cuotas: ['Cuotas · Datos reales', 'Cuotas prepartido publicadas por el proveedor, por casa y mercado.'],
+    Estadísticas: ['Estadísticas · Datos reales', 'Estadísticas HT reales por equipo calculadas por el backend.'],
+    Favoritos: ['Favoritos · Datos reales', 'Partidos reales guardados en este navegador.'],
+  };
+  const realHeading = viewMode === 'real' && REAL_PAGES.includes(page) ? realHeadings[page] : undefined;
+  const pageHeading = realHeading ? realHeading[0] :
     page === 'Pre partido'
       ? 'Cuotas reales · Pre partido'
       : page === 'En vivo'
@@ -765,7 +797,7 @@ export default function App() {
           ? 'Comparador de cuotas'
           : page;
 
-  const pageDescription =
+  const pageDescription = realHeading ? realHeading[1] :
     page === 'Pre partido'
       ? 'Compara cuotas históricas, estadísticas y rachas en las competiciones seleccionadas.'
       : page === 'En vivo'
@@ -780,7 +812,8 @@ export default function App() {
                 ? 'Revisa inversión total, retorno neto, ROI y liquidación de cada seguimiento.'
                 : 'Configura perfiles, filtros y vistas guardadas.';
 
-  const showStandardTable = page !== 'Perfil' && page !== 'Presets' && page !== 'Estadísticas' && page !== 'Mis partidos';
+  const realPage = viewMode === 'real' && REAL_PAGES.includes(page);
+  const showStandardTable = !realPage && page !== 'Perfil' && page !== 'Presets' && page !== 'Estadísticas' && page !== 'Mis partidos';
 
   const dateDisplay = (() => {
     const [y, m, d] = selectedDate.split('-').map(Number);
@@ -856,8 +889,16 @@ export default function App() {
             Análisis <span>/</span> <b>{page}</b>
           </div>
           <div className="top-actions">
-            <span className="demo-pill">
-              <i /> {dataSource === 'demo' ? 'DATOS DEMO' : 'DATASET LOCAL'}
+            <div className="mode-switch" role="group" aria-label="Fuente de datos">
+              <button type="button" className={viewMode === 'demo' ? 'on' : ''} onClick={() => void changeViewMode('demo')}>
+                Demo
+              </button>
+              <button type="button" className={viewMode === 'real' ? 'on' : ''} onClick={() => void changeViewMode('real')}>
+                Reales
+              </button>
+            </div>
+            <span className={`demo-pill ${realPage ? 'real-pill' : ''}`}>
+              <i /> {realPage ? 'DATOS REALES' : viewMode === 'real' ? 'REGISTRO LOCAL' : dataSource === 'demo' ? 'DATOS DE DEMOSTRACIÓN' : 'DATASET LOCAL'}
             </span>
             <button type="button" className="icon" title="Actualizar caché local" onClick={() => void refreshFixtures()}>
               <RefreshCw size={17} />
@@ -872,8 +913,10 @@ export default function App() {
           <aside className="independence-note">
             <b>Proyecto independiente de aprendizaje</b>
             <span>
-              No está afiliado ni respaldado por BetPractice o Tano. Los datos precargados son de demostración simulada; no es un
-              servicio de apuestas ni ofrece datos en vivo reales.
+              No está afiliado ni respaldado por BetPractice o Tano. No es un servicio de apuestas.{' '}
+              {viewMode === 'real'
+                ? 'Modo DATOS REALES: partidos, estados, cuotas y estadísticas provienen de API-Football a través del backend del Escáner; lo que no puede calcularse se marca como no disponible.'
+                : 'Modo DATOS DE DEMOSTRACIÓN: equipos, cuotas y eventos en vivo son simulados y no corresponden a partidos reales.'}
             </span>
           </aside>
 
@@ -916,7 +959,7 @@ export default function App() {
             </div>
           </div>
 
-          {page === 'En vivo' && (
+          {!realPage && page === 'En vivo' && (
             <LiveControls
               min={liveMin}
               max={liveMax}
@@ -949,6 +992,37 @@ export default function App() {
               onSimulateTick={() => simulateLiveStep(false)}
               onResetLive={() => void resetLiveDemo()}
             />
+          )}
+
+          {realPage && (
+            <RealDataView
+              page={page}
+              date={selectedDate}
+              search={search}
+              setSearch={setSearch}
+              league={league}
+              setLeague={setLeague}
+              onTrack={bet => void saveRealBet(bet)}
+              notify={notify}
+            />
+          )}
+
+          {page === 'Perfil' && (
+            <section className="panel mode-panel">
+              <h2>Fuente de datos</h2>
+              <p className="muted">
+                Demostración: datos sintéticos locales, sin red. Reales: agenda, estado en vivo, cuotas y estadísticas desde{' '}
+                {REAL_API_BASE.replace(/^https?:\/\//, '')} (la clave del proveedor vive solo en el backend). Nunca se mezclan.
+              </p>
+              <div className="chip-row">
+                <button type="button" className={`chip ${viewMode === 'demo' ? 'selected' : ''}`} onClick={() => void changeViewMode('demo')}>
+                  Datos de demostración
+                </button>
+                <button type="button" className={`chip ${viewMode === 'real' ? 'selected' : ''}`} onClick={() => void changeViewMode('real')}>
+                  Datos reales (API-Football vía backend)
+                </button>
+              </div>
+            </section>
           )}
 
           {page === 'Perfil' && (
@@ -995,7 +1069,7 @@ export default function App() {
             />
           )}
 
-          {page === 'Estadísticas' && <StatsDashboard fixtures={pageFixtures} history={historicalMatches} dataSource={dataSource} />}
+          {!realPage && page === 'Estadísticas' && <StatsDashboard fixtures={pageFixtures} history={historicalMatches} dataSource={dataSource} />}
 
           {page === 'Mis partidos' && (
             <MyMatchesPanel
@@ -1006,7 +1080,7 @@ export default function App() {
             />
           )}
 
-          {page === 'Mercados' && (
+          {!realPage && page === 'Mercados' && (
             <section className="panel catalog-panel">
               <div className="market-browser">
                 <div className="market-categories">
@@ -1069,7 +1143,7 @@ export default function App() {
             </section>
           )}
 
-          {page === 'Pre partido' && (
+          {!realPage && page === 'Pre partido' && (
             <div className="country-row">
               <button
                 type="button"

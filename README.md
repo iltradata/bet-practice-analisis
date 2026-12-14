@@ -1,6 +1,6 @@
 # BET PRACTICE ANÁLISIS
 
-Aplicación estática e independiente para aprender y explorar cálculos de fútbol con datos de demostración. No recopila datos personales ni crea cuentas. No es un producto comercial ni un servicio de apuestas.
+Aplicación estática e independiente para aprender y explorar cálculos de fútbol con datos de demostración o con datos reales de API-Football obtenidos mediante el backend del Escáner ILTRA DATA. No recopila datos personales ni crea cuentas. No es un producto comercial ni un servicio de apuestas.
 
 > **Aviso:** Proyecto independiente de aprendizaje, sin afiliación, patrocinio ni respaldo de BetPractice o Tano. El nombre se menciona solo para identificar la referencia funcional. No se usan sus logotipos, imágenes ni código.
 
@@ -15,7 +15,7 @@ Aplicación estática e independiente para aprender y explorar cálculos de fút
 - **Presets:** guardar, aplicar, editar y eliminar vistas de análisis.
 - **Motor y caché:** muestras por competición, fecha, temporada y localía; deduplicación por partido; almacenamiento en IndexedDB con vencimiento de la caché visible.
 
-Las cuotas, marcadores, equipos y estadísticas que aparecen en la aplicación son **ficticios**. No describen partidos reales ni sirven para tomar decisiones de apuestas. La actualización local vuelve a guardar los datos de demostración; no realiza consultas externas.
+En modo demostración, las cuotas, marcadores, equipos y estadísticas son **ficticios**. No describen partidos reales ni sirven para tomar decisiones de apuestas. La actualización local vuelve a guardar los datos de demostración; no realiza consultas externas.
 
 ## Fórmulas
 
@@ -25,11 +25,33 @@ Las cuotas, marcadores, equipos y estadísticas que aparecen en la aplicación s
 - PPG = `(3 × victorias + empates) / partidos jugados`.
 - Los filtros de rangos combinan todas sus condiciones. Un registro sin dato no pasa un rango que lo requiere.
 
+## Modos de datos
+
+La barra superior y **Perfil → Fuente de datos** alternan entre dos modos que nunca se mezclan:
+
+- **DATOS DE DEMOSTRACIÓN** (predeterminado): conjunto sintético local, sin red. El módulo En vivo es una simulación y así se indica.
+- **DATOS REALES**: consume el backend FastAPI del Escáner ILTRA DATA (Railway), que consulta API-Football Pro con su administrador central de cuota. La clave del proveedor vive solo en ese backend; esta app no contiene credenciales.
+
+En modo real:
+
+| Módulo | Fuente | Endpoint |
+| --- | --- | --- |
+| Pre partido | Agenda real del día | `GET /api/v1/scanner` |
+| En vivo | Estado, minuto y marcador reales (caché de 60 s; auto-actualización opcional cada 90 s, máx. 15 min) | `GET /api/v1/scanner` |
+| Mercados | Más de 0,5 HT con la muestra real deduplicada de los siete indicadores del Escáner; el resto se marca **no disponible** | `GET /api/v1/scanner/analysis` |
+| Cuotas | Cuotas prepartido del proveedor por casa y mercado (caché de 15 min) | `GET /api/v1/betpractice/odds` |
+| Estadísticas | Estadísticas HT por equipo | `GET /api/v1/scanner/fixtures/{id}/stats` |
+| Favoritos | Instantánea local de partidos reales (IndexedDB) | — |
+| Mis partidos | Registro local con etiqueta REAL/DEMO y liquidación manual | — |
+| Presets / Perfil | Locales; Perfil incluye la selección de modo | — |
+
+Las consultas se hacen una vez por fecha y bajo demanda por partido (botones explícitos), nunca por renderizado. Si el backend o el proveedor fallan se muestra **DATOS NO DISPONIBLES** o, si existe, una **COPIA GUARDADA (NO ACTUAL)** con su hora; nunca datos ficticios como si fueran actuales. Cada bloque indica su **última actualización**.
+
+La URL del backend se puede cambiar en compilación con `VITE_API_BASE_URL`.
+
 ## Datos y seguridad
 
-La app no incluye una clave de API-Football ni ejecuta solicitudes API. GitHub Pages entrega JavaScript y recursos estáticos públicos, sin backend para ocultar credenciales. Si una futura integración consulta un proveedor desde el navegador, cualquier clave escrita o incorporada a ese código será visible para quienes puedan inspeccionar el navegador o los archivos publicados y podrá reutilizarse. IndexedDB guarda información únicamente en el dispositivo actual.
-
-Perfiles, favoritos, seguimientos, presets y caché permanecen en el navegador. El panel **Perfil → Respaldo** descarga o restaura un archivo JSON local; restaurar reemplaza los datos locales existentes.
+GitHub Pages entrega solo recursos estáticos públicos; por eso la app no incluye ninguna clave. Perfiles, favoritos, seguimientos, presets y caché permanecen en el navegador (IndexedDB). El panel **Perfil → Respaldo** descarga o restaura un archivo JSON local; restaurar reemplaza los datos locales existentes.
 
 ## Desarrollo
 
@@ -49,4 +71,4 @@ El workflow `.github/workflows/pages.yml` instala dependencias, ejecuta pruebas,
 
 También permite importar archivos CSV o JSON propios en **Perfil → Datos y respaldo** (sin subirlos a ningún servidor ni incorporar claves API).
 
-GitHub Pages se utilizará solo para esta aplicación estática personal y de aprendizaje; no como SaaS ni servicio comercial. Esta edición mantiene un conjunto de demostración local y no incorpora consultas al proveedor, autenticación, almacenamiento compartido ni sincronización en nube. La interfaz y los recursos gráficos se desarrollaron de forma independiente.
+GitHub Pages se utilizará solo para esta aplicación estática personal y de aprendizaje; no como SaaS ni servicio comercial. El modo demostración no realiza consultas externas; el modo de datos reales consulta únicamente el backend del Escáner. No hay autenticación de usuarios, almacenamiento compartido ni sincronización en nube. La interfaz y los recursos gráficos se desarrollaron de forma independiente.

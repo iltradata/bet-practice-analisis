@@ -172,7 +172,8 @@ export function MyMatchesPanel({ bets, fixtures, onStatus, onRemove }: MyMatches
               return (
                 <tr key={`${b.fixtureId}-${b.marketId}-${b.createdAt}`}>
                   <td>
-                    <b>{matchTitle}</b>
+                    <b>{matchTitle}</b>{' '}
+                    <span className={`source-tag ${b.source === 'real' ? 'real' : 'demo'}`}>{b.source === 'real' ? 'REAL' : b.source === 'imported' ? 'IMPORTADO' : 'DEMO'}</span>
                     <small>
                       {marketLabel} · {league} · {new Date(b.createdAt).toLocaleDateString('es-CO')}
                     </small>
