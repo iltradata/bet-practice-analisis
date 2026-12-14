@@ -263,15 +263,29 @@ export function useHistories(keys: { leagueId: number; season: number }[]): Hist
 }
 
 // ---------- cuotas y estadísticas (bajo demanda) ----------
+const ODDS_TTL = 15 * 60_000;
 const oddsMemory = new Map<number, { data: RealOdds; at: number }>();
 export async function loadOdds(fixtureId: number): Promise<RealOdds> {
   const mem = oddsMemory.get(fixtureId);
-  if (mem && Date.now() - mem.at < 15 * 60_000) return mem.data;
+  if (mem && Date.now() - mem.at < ODDS_TTL) return mem.data;
   return dedupe(`odds:${fixtureId}`, async () => {
+    const stored = await getValue<{ data: RealOdds; at: number } | null>('cache', `odds-${fixtureId}`, null).catch(() => null);
+    if (stored && Date.now() - stored.at < ODDS_TTL) { oddsMemory.set(fixtureId, stored); return stored.data; }
     const data = await queued(() => realApi.odds(fixtureId));
-    oddsMemory.set(fixtureId, { data, at: Date.now() });
+    const entry = { data, at: Date.now() };
+    oddsMemory.set(fixtureId, entry);
+    await setValue('cache', `odds-${fixtureId}`, entry).catch(() => undefined);
     return data;
   });
+}
+
+/** Para la cola de jornada: ¿se puede servir sin consultar al backend? */
+export function isCachedLocally(lane: 'history' | 'scan' | 'odds', key: string): boolean {
+  if (lane === 'scan') return scannerMemory.has(Number(key));
+  if (lane === 'odds') { const m = oddsMemory.get(Number(key)); return !!m && Date.now() - m.at < ODDS_TTL; }
+  const [l, s] = key.split(':');
+  const h = memory.get(`hist:${l}:${s}`);
+  return !!h && fresh(h);
 }
 
 export function cachedOdds(fixtureId: number): RealOdds | null {
@@ -296,15 +310,44 @@ export function seasonOf(fx: StudioFixture): number | null {
 }
 
 // ---------- análisis del Escáner (7 criterios, bajo demanda) ----------
+// Resultados persistidos 24 h (igual que la caché del backend): sobreviven a recargas y cambios de fecha.
+const SCANNER_TTL = 24 * 3600_000;
 const scannerMemory = new Map<number, RealAnalysis>();
+async function storedScanner(fixtureId: number): Promise<RealAnalysis | null> {
+  const s = await getValue<{ data: RealAnalysis; at: number } | null>('cache', `scan-${fixtureId}`, null).catch(() => null);
+  return s && Date.now() - s.at < SCANNER_TTL ? s.data : null;
+}
 export async function loadScanner(fixtureId: number): Promise<RealAnalysis> {
   const mem = scannerMemory.get(fixtureId);
   if (mem) return mem;
   return dedupe(`scan:${fixtureId}`, async () => {
+    const stored = await storedScanner(fixtureId);
+    if (stored) { scannerMemory.set(fixtureId, stored); return stored; }
     const data = await queued(() => realApi.analysis(fixtureId));
     scannerMemory.set(fixtureId, data);
+    await setValue('cache', `scan-${fixtureId}`, { data, at: Date.now() }).catch(() => undefined);
     return data;
   });
+}
+/** Recupera, sin consultar al backend, los análisis ya guardados de estos partidos. */
+export async function restoreScanners(ids: number[]): Promise<Map<number, RealAnalysis>> {
+  const out = new Map<number, RealAnalysis>();
+  await Promise.all(ids.map(async id => {
+    const a = scannerMemory.get(id) ?? await storedScanner(id);
+    if (a) { scannerMemory.set(id, a); out.set(id, a); }
+  }));
+  return out;
+}
+/** Igual para cuotas (vigencia 15 min). */
+export async function restoreOdds(ids: number[]): Promise<Map<number, RealOdds>> {
+  const out = new Map<number, RealOdds>();
+  await Promise.all(ids.map(async id => {
+    const mem = oddsMemory.get(id);
+    if (mem && Date.now() - mem.at < ODDS_TTL) { out.set(id, mem.data); return; }
+    const s = await getValue<{ data: RealOdds; at: number } | null>('cache', `odds-${id}`, null).catch(() => null);
+    if (s && Date.now() - s.at < ODDS_TTL) { oddsMemory.set(id, s); out.set(id, s.data); }
+  }));
+  return out;
 }
 export function cachedScanner(fixtureId: number): RealAnalysis | null {
   return scannerMemory.get(fixtureId) ?? null;

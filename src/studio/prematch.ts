@@ -1,6 +1,7 @@
 // Cálculos del Pre partido: estadísticas por equipo, rachas (actual y máxima) y los siete criterios
 // del método del Escáner aplicados a los partidos de la liga ya descargados ("solo liga").
 // Todo sale de partidos reales finalizados; si falta un dato, ese partido no cuenta (nunca se rellena).
+import { competitionSeasonsFor } from './dayAnalysis';
 import {
   MARKET_BY_ID, orient, teamSample, type HistMatch, type MarketDef, type Oriented, type SampleMode, type TeamIndex, type VenueSel,
 } from './engine';
@@ -138,9 +139,9 @@ export const STANDARD_CRITERIA: CriteriaSet = { id: 'standard', name: 'Escáner 
 export type CriterionResult = { key: string; label: string; n: number; hits: number; size: number; rate: number | null; pass: boolean | null; matches: HistMatch[] };
 export type CriteriaResult = { items: CriterionResult[]; avg: number | null; min: number | null; allPass: boolean };
 
-/** Temporadas de «solo competición»: la del partido y la inmediatamente anterior. */
-export function competitionSeasons(season: number): number[] {
-  return [season, season - 1];
+/** Temporadas de «solo competición»: liga = la del partido y la anterior; copa = la del partido y las 4 anteriores. */
+export function competitionSeasons(season: number, kind: 'league' | 'cup' = 'league'): number[] {
+  return competitionSeasonsFor(season, kind);
 }
 
 function lastN(index: TeamIndex, teamId: number, venue: VenueSel, before: number, size: number, seasons: Set<number> | null): HistMatch[] {

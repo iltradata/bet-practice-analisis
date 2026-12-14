@@ -1,9 +1,10 @@
 // Pre partido: partidos del día con cuota real, cuota de la casa, valor, estadísticas, rachas y criterios.
 // Los números salen de los históricos reales de cada liga (backend propio → API-Football con control de cuota).
 // Para no gastar consultas, solo se calculan las ligas elegidas (países, ligas o favoritas del perfil).
-import { useCallback, useEffect, useMemo, useReducer, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { statusKind, type RealAnalysis, type RealOdds } from '../../realApi';
-import { cachedOdds, cachedScanner, loadOdds, loadScanner, useFixtures, useHistories, type StudioFixture } from '../data';
+import { cachedOdds, cachedScanner, isCachedLocally, loadHistory, loadLeagues, loadOdds, loadScanner, restoreOdds, restoreScanners, useFixtures, useHistories, type StudioFixture } from '../data';
+import { planDay, runDay, summarize, type CompetitionKind, type DayProgress } from '../dayAnalysis';
 import {
   MARKETS, MARKET_BY_ID, MARKET_GROUPS, SAMPLE_LABELS, buildLeagueIndexes, estimate, leagueIndex, orient, ppg, seasonsFor, teamSample,
   type HistMatch, type MarketEstimate, type SampleMode, type TeamIndex,
@@ -74,7 +75,10 @@ export function PrePartido({ route }: { route: Route }) {
   const [limit, setLimit] = useState(STEP);
   const [odds, setOdds] = useState<Map<number, RealOdds>>(new Map());
   const [scan, setScan] = useState<Map<number, RealAnalysis | 'error'>>(new Map());
-  const [busy, setBusy] = useState<'' | 'odds' | 'scan'>('');
+  const [day, setDay] = useState<DayProgress | null>(null);
+  const dayAbort = useRef<AbortController | null>(null);
+  const [leagueKinds, setLeagueKinds] = useState<Map<number, CompetitionKind>>(new Map());
+  const kindOf = useCallback((id: number | null | undefined): CompetitionKind => (id != null ? leagueKinds.get(id) ?? 'league' : 'league'), [leagueKinds]);
   const [modal, setModal] = useState<{ kind: 'matches' | 'sample'; fx: StudioFixture } | null>(null);
   const [panel, dispatchPanel] = useReducer(panelReducer, { open: false, fixtureId: null });
   const critSet = criteria ?? STANDARD_CRITERIA;
@@ -136,12 +140,25 @@ export function PrePartido({ route }: { route: Route }) {
 
   // Ligas que se calculan: las elegidas, las favoritas del perfil o (a pedido) las visibles.
   const chosen = countries.length > 0 || leagues.length > 0;
+  // Partidos de la jornada analizada cuya competición ya tiene sus históricos resueltos.
+  const analyzedIds = useMemo(() => {
+    const out = new Set<number>();
+    for (const f of fx.items) {
+      if (f.league_id == null || f.league_season == null) continue;
+      // Resultado guardado de un análisis anterior: sus históricos están en la caché local.
+      const saved = scan.get(f.id);
+      if (saved && saved !== 'error' && !day?.running) { out.add(f.id); continue; }
+      if (day?.scan.has(f.id) && day.history.get(`${f.league_id}:${f.league_season}`) !== 'pending') out.add(f.id);
+    }
+    return out;
+  }, [day, fx.items, scan]);
   const scope = useMemo(() => {
     if (chosen) return base;
     const fav = user.favLeagues.length ? base.filter(f => f.league_id != null && user.favLeagues.includes(f.league_id)) : [];
-    if (calcVisible) return [...new Set([...fav, ...base.slice(0, limit)])];
-    return fav;
-  }, [chosen, base, user.favLeagues, calcVisible, limit]);
+    const done = base.filter(f => analyzedIds.has(f.id));
+    if (calcVisible) return [...new Set([...fav, ...done, ...base.slice(0, limit)])];
+    return [...new Set([...fav, ...done])];
+  }, [chosen, base, user.favLeagues, calcVisible, limit, analyzedIds]);
 
   const loadMode = widest([profile.sample, user.stats.sample, user.streaks.sample]);
   const keys = useMemo(() => {
@@ -149,13 +166,13 @@ export function PrePartido({ route }: { route: Route }) {
     const seen = new Set<string>();
     for (const f of scope) {
       if (f.league_id == null || f.league_season == null) continue;
-      for (const s of seasonsFor(loadMode, f.league_season)) {
+      for (const s of new Set([...seasonsFor(loadMode, f.league_season), ...competitionSeasons(f.league_season, kindOf(f.league_id))])) {
         const k = `${f.league_id}:${s}`;
         if (!seen.has(k)) { seen.add(k); out.push({ leagueId: f.league_id, season: s }); }
       }
     }
     return out;
-  }, [scope, loadMode]);
+  }, [scope, loadMode, kindOf]);
   const hist = useHistories(keys);
   // Un índice por competición: liga y copa (u otros torneos del país) nunca se mezclan.
   const indexes = useMemo(() => buildLeagueIndexes(hist.matches), [hist.matches]);
@@ -180,27 +197,31 @@ export function PrePartido({ route }: { route: Route }) {
       out.set(f.id, row);
       const h = f.home_team.id; const a = f.away_team.id; const season = f.league_season;
       if (!scopeIds.has(f.id) || h == null || a == null || season == null || f.league_id == null) continue;
-      const st = seasonsFor(profile.sample, season).map(s => hist.status.get(`${f.league_id}:${s}`));
+      // Columnas (cuota real, goles, rachas): perfil del usuario, igual en liga y copa (como la referencia).
+      const prof = profile;
+      const stOpts = user.stats;
+      const skOpts = user.streaks;
+      const st = seasonsFor(prof.sample, season).map(s => hist.status.get(`${f.league_id}:${s}`));
       if (!(st.every(s => s === 'ready' || s === 'error') && st.some(s => s === 'ready'))) continue;
       const t = Date.parse(f.date);
       const ref = { homeId: h, awayId: a, t, season };
       const index = indexFor(f);
       row.ready = true;
-      for (const id of markets) { const m = MARKET_BY_ID.get(id); if (m) row.est.set(id, estimate(index, ref, profile, m)); }
+      for (const id of markets) { const m = MARKET_BY_ID.get(id); if (m) row.est.set(id, estimate(index, ref, prof, m)); }
       row.ppgH = ppg(teamSample(index, h, user.ppgSplit ? 'home' : 'both', 'current', t, season), h);
       row.ppgA = ppg(teamSample(index, a, user.ppgSplit ? 'away' : 'both', 'current', t, season), a);
-      for (const sid of shownStats) { const d = STAT_BY_ID.get(sid); if (d) row.stats.set(sid, statFor(index, h, a, t, season, user.stats, d)); }
+      for (const sid of shownStats) { const d = STAT_BY_ID.get(sid); if (d) row.stats.set(sid, statFor(index, h, a, t, season, stOpts, d)); }
       for (const kid of shownStreaks) {
         const k = STREAK_BY_ID.get(kid); if (!k) continue;
         row.streaks.set(kid, {
-          home: streakFor(index, h, 'home', user.streaks.homeAs, user.streaks.sample, t, season, k),
-          away: streakFor(index, a, 'away', user.streaks.awayAs, user.streaks.sample, t, season, k),
+          home: streakFor(index, h, 'home', skOpts.homeAs, skOpts.sample, t, season, k),
+          away: streakFor(index, a, 'away', skOpts.awayAs, skOpts.sample, t, season, k),
         });
       }
-      row.crit = criteriaFor(index, h, a, t, marketOrDefault(main), critSet, competitionSeasons(season));
+      row.crit = criteriaFor(index, h, a, t, marketOrDefault(main), critSet, competitionSeasons(season, kindOf(f.league_id)));
     }
     return out;
-  }, [base, scope, hist.status, indexFor, markets, profile, user, shownStats, shownStreaks, critSet, main]);
+  }, [base, scope, hist.status, indexFor, markets, profile, user, shownStats, shownStreaks, critSet, main, kindOf]);
 
   // Solo las cuatro casas autorizadas y el mercado exacto; «mejor cuota» = precio decimal más alto entre ellas.
   const bestFor = useCallback((fid: number, marketId: string): { house: House; odd: number } | null => {
@@ -264,29 +285,53 @@ export function PrePartido({ route }: { route: Route }) {
   const visible = list.slice(0, limit);
   const totalLeagues = useMemo(() => new Set(fx.items.map(f => f.league_id)).size, [fx.items]);
   const listLeagues = useMemo(() => new Set(list.map(r => r.fx.league_id)).size, [list]);
-  const readyVisible = visible.filter(r => r.ready);
 
-  async function loadVisibleOdds() {
-    const todo = visible.filter(r => !odds.has(r.fx.id) && statusKind(r.fx.status.short) !== 'finished').slice(0, 40);
-    if (!todo.length) { notify('Las cuotas de los partidos visibles ya están cargadas.'); return; }
-    setBusy('odds');
-    let failed = 0;
-    await Promise.all(todo.map(async r => {
-      try { const o = await loadOdds(r.fx.id); setOdds(prev => new Map(prev).set(r.fx.id, o)); } catch { failed++; }
-    }));
-    setBusy('');
-    notify(failed ? `Cuotas: ${todo.length - failed} cargadas, ${failed} con error del proveedor o límite.` : `Cuotas cargadas (${todo.length}).`, failed ? 'error' : 'ok');
-  }
-  const scanTodo = readyVisible.filter(r => !scan.has(r.fx.id));
-  async function analyzeScanner() {
-    if (!scanTodo.length) return;
-    setBusy('scan');
-    let failed = 0;
-    for (const r of scanTodo.slice(0, 25)) {
-      try { const a = await loadScanner(r.fx.id); setScan(prev => new Map(prev).set(r.fx.id, a)); } catch { failed++; setScan(prev => new Map(prev).set(r.fx.id, 'error')); }
-    }
-    setBusy('');
-    notify(failed ? `Escáner: ${failed} partidos sin análisis (proveedor o límite).` : 'Análisis del Escáner listo.', failed ? 'error' : 'ok');
+  // ---------- ANALIZAR: jornada completa ----------
+  useEffect(() => { loadLeagues().then(ls => setLeagueKinds(new Map(ls.map(l => [l.id, String(l.type ?? '').toLowerCase() === 'cup' ? 'cup' as const : 'league' as const])))).catch(() => undefined); }, []);
+  // Al cambiar de fecha: cancelar el análisis en curso y recuperar lo ya guardado de esa fecha (sin consultas).
+  useEffect(() => {
+    dayAbort.current?.abort();
+    dayAbort.current = null;
+    setDay(null);
+  }, [date]);
+  useEffect(() => () => dayAbort.current?.abort(), []);
+  useEffect(() => {
+    const ids = fx.items.map(f => f.id);
+    if (!ids.length) return;
+    let alive = true;
+    void restoreScanners(ids).then(m => { if (alive && m.size) setScan(prev => new Map([...prev, ...m])); });
+    void restoreOdds(ids).then(m => { if (alive && m.size) setOdds(prev => new Map([...prev, ...m])); });
+    return () => { alive = false; };
+  }, [fx.items]);
+  const plan = useMemo(() => planDay(
+    fx.items.map(f => ({ id: f.id, leagueId: f.league_id ?? null, season: f.league_season ?? null, status: f.status.short })),
+    id => kindOf(id), s => seasonsFor(loadMode, s),
+  ), [fx.items, kindOf, loadMode]);
+  async function analyzeDay() {
+    if (day?.running) { dayAbort.current?.abort(); return; }
+    if (!plan.fixtures.length) return;
+    const ctrl = new AbortController();
+    dayAbort.current = ctrl;
+    const final = await runDay(plan, { loadHistory, loadScanner, loadOdds, isCached: isCachedLocally }, ctrl.signal, p => {
+      if (ctrl.signal.aborted && dayAbort.current !== ctrl) return;
+      setDay(p);
+      setScan(prev => {
+        const next = new Map(prev);
+        for (const [id, st] of p.scan) {
+          if (st === 'error') { if (!next.has(id)) next.set(id, 'error'); continue; }
+          if (st !== 'pending') { const a = cachedScanner(id); if (a) next.set(id, a); }
+        }
+        return next;
+      });
+      setOdds(prev => {
+        const next = new Map(prev);
+        for (const [id, st] of p.odds) if (st === 'ok' || st === 'empty') { const o = cachedOdds(id); if (o) next.set(id, o); }
+        return next;
+      });
+    });
+    if (dayAbort.current === ctrl) dayAbort.current = null;
+    const s = summarize(final);
+    notify(final.stopped ?? `Jornada analizada: ${s.done}/${s.total} partidos · Escáner ${s.scanOk} · cuotas ${s.oddsOk}.`, final.stopped || s.scanError ? 'error' : 'ok');
   }
 
   function toggle<T>(arr: T[], v: T, max = Infinity): T[] {
@@ -378,6 +423,10 @@ export function PrePartido({ route }: { route: Route }) {
         <button type="button" className="bp-pill bp-sq" aria-label="Día siguiente" onClick={() => setDate(d => shiftDate(d, 1))}>▶</button>
         <button type="button" className={`bp-pill ${date === dateKey() ? 'on' : ''}`} onClick={() => setDate(dateKey())}>Hoy</button>
         <button type="button" className="bp-pill" onClick={() => setRefresh(r => r + 1)} title="Volver a pedir los partidos del día">↻ Actualizar</button>
+        <button type="button" className={`bp-analyze ${day?.running ? 'running' : ''}`} disabled={!day?.running && (fx.loading || !plan.fixtures.length)} onClick={() => void analyzeDay()}
+          title={day?.running ? 'Cancelar el análisis en curso (lo ya obtenido se conserva)' : `Analiza los ${plan.fixtures.length} partidos de la fecha: Escáner (todas las competiciones), solo competición y cuotas de Más de 0,5 HT. Reutiliza todo lo ya guardado.`}>
+          {day?.running ? `■ ${day.done}/${day.total}` : 'ANALIZAR'}
+        </button>
         <span className="bp-sep" />
         <StatusChip on={tab === 'all'} onClick={() => setTab('all')} label="Todos" n={kinds.all} />
         <StatusChip on={tab === 'fav'} onClick={() => setTab('fav')} label="★ Favoritos" n={kinds.fav} />
@@ -413,22 +462,16 @@ export function PrePartido({ route }: { route: Route }) {
             {fx.loading && <small> · cargando…</small>}{hist.pending > 0 && <small> · calculando {hist.pending} temporadas…</small>}
           </p>
           {fx.error && <div className="bp-warn">{fx.error}{fx.stale ? ` Se muestra una copia guardada (no actual) de ${fx.updatedAt ? shortDate(fx.updatedAt) : '—'}.` : ''}</div>}
-          {!chosen && !calcVisible && (
+          {!chosen && !calcVisible && !day && (
             <div className="bp-warn">
-              Elegí uno o varios países en <b>🌍 Países</b> (o ligas en el panel <b>Ligas</b>) para calcular cuotas y rachas.{' '}
+              Pulsá <b>ANALIZAR</b> para procesar la jornada completa, o elegí países en <b>🌍 Países</b> (o ligas en <b>Ligas</b>) para calcular solo esas.{' '}
               <button type="button" className="bp-a" onClick={() => setCalcVisible(true)}>Calcular los {Math.min(limit, base.length)} visibles</button>
               {user.favLeagues.length > 0 && <> · las ligas favoritas del perfil se calculan solas.</>}
             </div>
           )}
+          <DayBanner day={day} plan={plan.fixtures.length} rows={list} onCancel={() => dayAbort.current?.abort()} />
           <div className="bp-toolbar">
-            <span>Más de 0,5 HT · casas: Betano, Rushbet, BetPlay y 1xBet ({BOOK_OPTIONS.find(o => o.id === book)?.label}). Escáner: motor original, todas las competiciones. Solo competición: temporada actual y anterior.</span>
-            <button type="button" className="bp-pill sm" disabled={busy !== '' || !scanTodo.length} onClick={() => void analyzeScanner()}
-              title="Pide el análisis del Escáner (Más de 0,5 goles al descanso, siete frecuencias) para los partidos visibles; hasta 25 por vez. Lo ya calculado se reutiliza.">
-              {busy === 'scan' ? 'Analizando…' : `Analizar como el Escáner (${Math.min(scanTodo.length, 25)})`}
-            </button>
-            <button type="button" className="bp-pill sm" disabled={busy !== ''} onClick={() => void loadVisibleOdds()} title="Una consulta por partido (con caché del backend).">
-              {busy === 'odds' ? 'Cargando cuotas…' : `Cargar cuotas de la casa (${visible.filter(r => !odds.has(r.fx.id)).length})`}
-            </button>
+            <span>Más de 0,5 HT · casas: Betano, Rushbet, BetPlay y 1xBet ({BOOK_OPTIONS.find(o => o.id === book)?.label}). Escáner: motor original, todas las competiciones. Solo competición: liga = temporada actual y anterior; copa = actual y 4 anteriores.</span>
           </div>
           <div className="bp-table">
             <div style={{ minWidth: minW }}>
@@ -458,7 +501,7 @@ export function PrePartido({ route }: { route: Route }) {
         return (
           <BpModal title={`Escáner · ${pf.home_team.name} vs ${pf.away_team.name}`} onClose={() => dispatchPanel({ type: 'close' })} wide>
             <ScannerPanel fx={pf} onLoaded={a => setScan(prev => new Map(prev).set(pf.id, a))}
-              competition={{ name: competitionEs(pf.league_id, pf.competition), seasons: competitionSeasons(season), market: marketOrDefault(main), result: prow?.crit ?? null,
+              competition={{ name: competitionEs(pf.league_id, pf.competition), seasons: competitionSeasons(season, kindOf(pf.league_id)), market: marketOrDefault(main), result: prow?.crit ?? null,
                 index: indexFor(pf), t: Date.parse(pf.date), homeId: pf.home_team.id ?? -1, awayId: pf.away_team.id ?? -1 }} />
           </BpModal>
         );
@@ -476,6 +519,30 @@ export function PrePartido({ route }: { route: Route }) {
 }
 
 // ---------- piezas ----------
+
+/** Estado del análisis de jornada: encontrados, procesados, pendientes, incompletos, errores y progreso. */
+export function DayBanner({ day, plan, rows, onCancel }: { day: DayProgress | null; plan: number; rows: Row[]; onCancel: () => void }) {
+  if (!day) return null;
+  const s = summarize(day);
+  const pct = s.total ? Math.round((s.done / s.total) * 100) : 0;
+  const comp = rows.filter(r => day.scan.has(r.fx.id) && r.crit?.avg != null).length;
+  return (
+    <div className={`bp-dayban ${day.running ? 'run' : day.stopped ? 'stop' : 'ok'}`} role="status">
+      <div className="bp-row between">
+        <b>{day.running ? 'ANALIZANDO JORNADA' : day.stopped ? 'ANÁLISIS DETENIDO' : 'JORNADA ANALIZADA'} · {s.done} / {s.total} PARTIDOS</b>
+        {day.running && <button type="button" className="bp-a" onClick={onCancel}>Cancelar</button>}
+      </div>
+      <i className="bp-daybar-prog"><em style={{ width: `${pct}%` }} /></i>
+      <small>
+        Encontrados {plan} · procesados {s.done} · pendientes {s.pending} · Escáner {s.scanOk}{s.scanPartial ? ` (${s.scanPartial} parciales)` : ''}{s.scanEmpty ? ` · sin datos ${s.scanEmpty}` : ''}
+        {' '}· solo competición {comp} · históricos {s.histOk}{s.histError ? ` (${s.histError} sin datos)` : ''} · cuotas {s.oddsOk}{s.oddsEmpty ? ` (${s.oddsEmpty} sin cuotas)` : ''}
+        {s.scanError + s.oddsError > 0 && <> · <span className="ko">errores {s.scanError + s.oddsError}</span></>}
+      </small>
+      {day.stopped && <small className="ko">{day.stopped}</small>}
+      {!day.running && day.errors.length > 0 && <details><summary>Ver errores ({day.errors.length})</summary><ul>{day.errors.slice(0, 30).map((e, i) => <li key={i}>{e}</li>)}</ul></details>}
+    </div>
+  );
+}
 
 function StatusChip({ on, onClick, label, n }: { on: boolean; onClick: () => void; label: ReactNode; n: number }) {
   return <button type="button" className={`bp-pill bp-chip-round ${on ? 'on' : ''}`} onClick={onClick}>{label} <b className="cnt">{n}</b></button>;
@@ -641,7 +708,7 @@ function MatchRow({ r, cols, markets, stats, streaks, fav, onFav, best, scanner,
         return (
           <div key={id} className="bp-mk">
             <div className="l1" title={e?.fair ? `Cuota justa ${odd(e.fair)} · probabilidad ${e.prob == null ? '—' : Math.round(e.prob * 100)}% · ${e.n} partidos` : undefined}>
-              <span className="bp-r">R</span>{e?.fair ? <><b className="bp-fair">{odd(e.fair)}</b><span className="bp-n">({e.n})</span>{e.prob != null && <span className="bp-prob">{Math.round(e.prob * 100)}%</span>}</> : <span className="bp-muted">{r.ready ? (e && e.n ? 'sin aciertos' : 'pocos datos') : waiting}</span>}
+              <span className="bp-r">R</span>{e?.fair ? <><b className="bp-fair">{odd(e.fair)}</b><span className="bp-n">({e.n})</span>{e.prob != null && <span className="bp-prob">{Math.round(e.prob * 100)}%</span>}</> : <span className="bp-muted" title={e ? `Muestra: local ${e.home.n}, visitante ${e.away.n} (mínimo por equipo del perfil)` : undefined}>{r.ready ? (e && e.n && e.home.n && e.away.n && e.hits === 0 ? 'sin aciertos' : `pocos datos${e ? ` (${e.home.n}/${e.away.n})` : ''}`) : waiting}</span>}
             </div>
             {show.book && <div className="l2">{b
               ? <><span className={`bp-bk ${b.house.cls}`} title={b.house.label}>{b.house.abbr}</span><span>{odd(b.odd)}</span>{show.value && v != null && <span className={`bp-val ${v >= 0 ? 'pos' : 'neg'}`} title="(cuota de la casa / cuota justa − 1) × 100">{v >= 0 ? '+' : ''}{v.toFixed(1)}%</span>}</>

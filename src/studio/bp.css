@@ -343,3 +343,17 @@
 .bp-flag{width:16px;height:12px;object-fit:cover;margin-right:5px;vertical-align:-1px;border-radius:2px}
 .bp-list label.sub{display:flex;align-items:center;gap:4px}
 .bp-list label.sub small{margin-left:auto}
+
+/* ---- ANALIZAR jornada ---- */
+.bp-analyze{height:34px;padding:0 18px;border-radius:8px;border:1px solid #f97316;background:#ea580c;color:#fff;font-weight:800;letter-spacing:.08em;cursor:pointer}
+.bp-analyze:hover:not(:disabled){background:#f97316}
+.bp-analyze:disabled{opacity:.5;cursor:default}
+.bp-analyze.running{background:#1f2937;border-color:#f97316;color:#fdba74;letter-spacing:.02em}
+.bp-dayban{border:1px solid #9a3412;background:#1c130c;border-radius:8px;padding:8px 12px;margin:6px 0 8px;display:flex;flex-direction:column;gap:5px;font-size:12px}
+.bp-dayban.ok{border-color:#166534;background:#0d1a12}.bp-dayban.stop{border-color:#7f1d1d;background:#1c0f0f}
+.bp-dayban b{font-size:12.5px;letter-spacing:.04em}
+.bp-dayban small{color:var(--muted)}.bp-dayban .ko{color:var(--bad)}
+.bp-daybar-prog{display:block;height:4px;border-radius:2px;background:#2a2b2d;overflow:hidden}
+.bp-daybar-prog em{display:block;height:100%;background:#f97316;transition:width .3s}
+.bp-dayban.ok .bp-daybar-prog em{background:#22c55e}
+.bp-dayban ul{margin:4px 0 0;padding-left:18px;max-height:140px;overflow:auto}
