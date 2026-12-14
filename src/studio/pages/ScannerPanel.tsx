@@ -1,7 +1,8 @@
 // Panel ESCÁNER dentro de BET PRACTICE: muestra el resultado del motor original del Escáner
 // (mismo endpoint del backend, mismas siete frecuencias, sin recalcular nada aquí) junto al
 // indicador independiente «solo competición» y una auditoría técnica plegada para depuración.
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
+import { ChevronDown, Clock3, MapPin, Trophy } from 'lucide-react';
 import type { RealAnalysis, RealFixtureStats, RealIndicator, RealTeamStats } from '../../realApi';
 import { cachedScanner, loadScanner, loadStats, type StudioFixture } from '../data';
 import type { MarketDef, TeamIndex } from '../engine';
@@ -45,36 +46,68 @@ const REASONS: Record<string, string> = {
   season_out_of_range: 'otra temporada', missing_result_for_market: 'sin resultado válido para el mercado',
 };
 
+const TZ = 'America/Bogota';
+const kickoff = (iso: string) => new Intl.DateTimeFormat('es-CO', { timeZone: TZ, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso)).replace(/\./g, '');
+const consultTime = (s: RealFixtureStats) => {
+  const last = s.teams.reduce((acc, t) => (t.updated_at > acc ? t.updated_at : acc), '');
+  return last ? new Intl.DateTimeFormat('es-CO', { timeZone: TZ, day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(last)).replace(/\./g, '') : '—';
+};
+const statSeasons = (s: RealFixtureStats) => Array.from(new Set(s.teams.flatMap(t => t.seasons ?? []))).sort((a, b) => b - a).join(' / ');
+
+function Crest({ name, logo }: { name: string; logo: string | null }) {
+  const [failed, setFailed] = useState(false);
+  if (!logo || failed) return <span className="bp-sc-crest fallback" aria-label={`Escudo no disponible: ${name}`}>{name.split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase() || '—'}</span>;
+  return <img className="bp-sc-crest" src={logo} alt={`Escudo de ${name}`} loading="lazy" onError={() => setFailed(true)} />;
+}
+
+function Bar({ value }: { value: number | null }) {
+  return <i className="bp-sc-bar"><em style={{ width: `${Math.max(0, Math.min(100, value ?? 0))}%`, background: frequencyColor(value) }} /></i>;
+}
+
 function Indicator({ ind }: { ind: RealIndicator }) {
   const incomplete = ind.sample_size < ind.requested_size;
   return (
-    <div className="bp-ind">
-      <span>{ind.label}{incomplete && <sup title={`Muestra incompleta: ${ind.sample_size} de ${ind.requested_size}`}>*</sup>}</span>
+    <div className="bp-sc-ind">
+      <strong>{ind.label}{incomplete && <sup title={`Muestra incompleta: ${ind.sample_size} de ${ind.requested_size}`}>*</sup>}</strong>
       <b style={{ color: frequencyColor(ind.percentage) }}>{ind.percentage == null ? '—' : `${Math.round(ind.percentage)}%`}</b>
-      <small>{ind.hits}/{ind.sample_size} con gol al descanso{incomplete ? ` · de ${ind.requested_size} pedidos` : ''}</small>
-      <i><em style={{ width: `${Math.max(0, Math.min(100, ind.percentage ?? 0))}%`, background: frequencyColor(ind.percentage) }} /></i>
+      <span>{ind.hits}/{ind.sample_size} partidos con gol al descanso{incomplete ? ` · de ${ind.requested_size} solicitados` : ''}</span>
+      <Bar value={ind.percentage} />
     </div>
   );
 }
 
-function TeamStats({ stats }: { stats: RealTeamStats | undefined }) {
-  if (!stats) return null;
+function TeamStatsCard({ stats, side }: { stats: RealTeamStats | undefined; side: string }) {
+  if (!stats) return <section className="bp-sc-team-card"><p className="bp-note">Sin estadísticas complementarias para este equipo.</p></section>;
+  const head = (
+    <div className="bp-sc-team-head"><div><strong>{stats.team_name}</strong><span>{side}</span></div>
+      {stats.seasons?.length ? <small>TEMP. {stats.seasons.join(' / ')}</small> : null}</div>
+  );
   if (stats.availability_status === 'pending' || stats.availability_status === 'no_history') {
-    return <p className="bp-note">{stats.warning ?? 'Estadísticas complementarias pendientes.'}</p>;
+    return <section className="bp-sc-team-card">{head}<p className="bp-note">{stats.availability_status === 'pending'
+      ? 'Estadísticas complementarias pendientes por disponibilidad del proveedor. No hay una muestra válida para mostrar.'
+      : 'No hay partidos históricos con datos válidos en las temporadas consultadas.'}</p>{stats.warning && <p className="bp-note">{stats.warning}</p>}</section>;
   }
-  const streak = stats.current_streak_type === 'with_goal' ? 'CON gol 1T' : stats.current_streak_type === 'without_goal' ? 'SIN gol 1T' : 'sin datos 1T';
+  const kind = stats.current_streak_type === 'with_goal' ? 'with' : stats.current_streak_type === 'without_goal' ? 'without' : '';
+  const label = kind === 'with' ? 'CON gol 1T' : kind === 'without' ? 'SIN gol 1T' : 'Sin datos 1T';
+  const pctHt = stats.goals_ht_percentage;
   return (
-    <div className="bp-scan-stats">
-      <div className="bp-row between"><span className="bp-muted">RACHA ACTUAL</span><b className={stats.current_streak_type === 'with_goal' ? 'ok' : 'ko'}>{stats.current_streak || '—'} <small>{streak}</small></b></div>
-      <div className="bp-last10" aria-label="Últimos diez primeros tiempos">
-        {stats.last_10_ht.map((v, i) => <i key={i} className={v == null ? 'u' : v ? 'p' : 'f'} title={v == null ? 'HT ausente' : v ? 'Con gol 1T' : 'Sin gol 1T'} />)}
+    <section className="bp-sc-team-card">
+      {head}
+      <div className="bp-sc-streak"><span>RACHA ACTUAL</span><b className={kind}>{stats.current_streak || '—'} <small className={kind}>{label}</small></b></div>
+      <div className="bp-sc-last10" aria-label="Últimos diez resultados del primer tiempo">
+        {stats.last_10_ht.map((v, i) => <i key={i} className={v == null ? 'missing' : v ? 'scored' : 'scoreless'} title={v == null ? 'Marcador del descanso ausente' : v ? 'Con gol al descanso' : 'Sin goles al descanso'} />)}
       </div>
-      {stats.no_goal_record != null && <div className="bp-row between"><span>Récord sin gol 1T</span><b>{stats.no_goal_record}</b></div>}
-      {([['Goles x partido', stats.average_total_goals], ['A favor', stats.average_goals_for], ['En contra', stats.average_goals_against], ['Goles 1T', stats.average_ht_goals]] as const).map(([l, v]) => (
-        <div key={l} className="bp-row between"><span>{l}</span><b>{v == null ? '—' : v.toFixed(2)}</b></div>
-      ))}
-      <small className="bp-muted">{stats.goals_ht_hits}/{stats.sample_size} con gol 1T{stats.seasons?.length ? ` · temp. ${stats.seasons.join(' / ')}` : ''} · complementario, independiente de las siete frecuencias</small>
-    </div>
+      <div className="bp-sc-statbar">
+        <div><span>+0,5 1T{stats.availability_status === 'partial' ? ' *' : ''}</span><strong style={{ color: frequencyColor(pctHt) }}>{stats.goals_ht_hits}/{stats.sample_size} · {pctHt == null ? '—' : `${Math.round(pctHt)}%`}</strong></div>
+        <Bar value={pctHt} />
+      </div>
+      <div className="bp-sc-rows">
+        <div><span>Récord sin gol 1T</span><strong>{stats.no_goal_record ?? '—'}</strong></div>
+        {([['Goles x partido', stats.average_total_goals], ['A favor', stats.average_goals_for], ['En contra', stats.average_goals_against], ['Goles 1T', stats.average_ht_goals]] as const).map(([l, v]) => (
+          <div key={l}><span>{l}</span><strong>{v == null ? '—' : v.toFixed(2)}</strong></div>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -85,40 +118,56 @@ export function ScannerView({ fx, analysis, stats, competition, error, loading }
   fx: StudioFixture; analysis: RealAnalysis | null; stats: RealFixtureStats | null; competition: CompetitionInfo; error?: string; loading?: boolean;
 }) {
   const st = scannerStatus(analysis);
-  const ind = (keys: string[]) => (analysis?.indicators ?? []).filter(i => keys.includes(i.key));
   const teamStats = (id: number | null) => stats?.teams.find(t => t.team_id === id);
   const comps = (analysis?.competitions_included ?? []).map(c => String(c.name ?? c.competition_id ?? '')).filter(Boolean);
   const comp = competition.result;
   const cmp = analysis ? compareSources(analysis.indicators, comp) : [];
-  const card = (title: string, sub: string, children: ReactNode) => (
-    <section className="bp-scan-card"><header><b>{title}</b><span>{sub}</span></header>{children}</section>
-  );
   return (
     <div className="bp-scan">
-      <div className="bp-scan-head">
-        <div>
-          <div className="bp-scan-kicker">ESCÁNER · TODAS LAS COMPETICIONES</div>
-          <div className="bp-muted" style={{ fontSize: 12 }}>Más de 0,5 goles al descanso · siete frecuencias equiponderadas · sin amistosos</div>
+      <article className="bp-sc-card">
+        <div className="bp-sc-league"><Trophy size={14} aria-hidden="true" /><strong>{fx.competition}</strong></div>
+        <div className="bp-sc-matchup">
+          <div className="bp-sc-team"><Crest name={fx.home_team.name} logo={fx.home_team.logo} /><span>{fx.home_team.name}</span></div>
+          <span className="bp-sc-vs">VS</span>
+          <div className="bp-sc-team"><Crest name={fx.away_team.name} logo={fx.away_team.logo} /><span>{fx.away_team.name}</span></div>
+          <strong className={`bp-sc-index ${analysis ? 'ready' : 'unknown'}`} title={st.label}>
+            {analysis ? (analysis.descriptive_average == null ? '—' : `${Math.round(analysis.descriptive_average)}%`) : loading ? '· · ·' : '—'}
+          </strong>
         </div>
-        <div className="bp-scan-index">
-          <b style={{ color: frequencyColor(analysis?.descriptive_average ?? null) }}>{analysis?.descriptive_average == null ? '—' : `${Math.round(analysis.descriptive_average)}%`}</b>
-          <span className={`bp-avail ${st.cls}`}>{loading ? 'Consultando…' : st.label}</span>
+        <div className="bp-sc-footer">
+          <span><MapPin size={13} aria-hidden="true" />{fx.country ?? '—'}{fx.round ? ` · ${fx.round}` : ''}</span>
+          <span><Clock3 size={13} aria-hidden="true" />{kickoff(fx.date)}</span>
         </div>
-      </div>
-      {error && <div className="bp-warn">{error}</div>}
-      {loading && !analysis && <p className="bp-note">Calculando los siete indicadores con el motor del Escáner…</p>}
-      {analysis && (
-        <>
-          <p className="bp-note" style={{ marginTop: 0 }}>{analysis.indicators_with_data} de {analysis.indicator_count} indicadores con datos · promedio descriptivo, no es una probabilidad calibrada.
-            {comps.length > 0 && <> Competiciones incluidas: {comps.join(', ')}.</>}</p>
-          <div className="bp-scan-grid">
-            {card(fx.home_team.name, 'local', <>{ind(['home_last_20', 'home_last_10_home', 'home_last_6']).map(i => <Indicator key={i.key} ind={i} />)}<TeamStats stats={teamStats(fx.home_team.id)} /></>)}
-            {card(fx.away_team.name, 'visitante', <>{ind(['away_last_20', 'away_last_10_away', 'away_last_6']).map(i => <Indicator key={i.key} ind={i} />)}<TeamStats stats={teamStats(fx.away_team.id)} /></>)}
-            {card('Enfrentamientos directos', 'H2H · últimos 10 válidos', <>{ind(['head_to_head']).map(i => <Indicator key={i.key} ind={i} />)}</>)}
-          </div>
-          {analysis.indicators.some(i => i.sample_size < i.requested_size) && <p className="bp-note"><b>* Muestra incompleta.</b> El porcentaje usa solo los partidos válidos disponibles; no se completó con ceros ni se inventaron registros.</p>}
-          {analysis.historical_warning && <div className="bp-warn">{analysis.historical_warning}</div>}
-          {analysis.data_status === 'partial' && <p className="bp-note">Cobertura histórica parcial; revisá la cantidad real de partidos de cada frecuencia.</p>}
+
+        <details className="bp-sc-details" open>
+          <summary><span>Ver indicadores y estadísticas complementarias</span><ChevronDown size={14} aria-hidden="true" /></summary>
+          <div className="bp-sc-avail"><span className={`bp-avail ${st.cls}`}>{loading ? 'Consultando…' : st.label}</span><span className="bp-muted">ESCÁNER · TODAS LAS COMPETICIONES · sin amistosos</span></div>
+          {error && <div className="bp-warn">{error}</div>}
+          {loading && !analysis && <p className="bp-note">Calculando los siete indicadores con el motor del Escáner…</p>}
+
+          {stats && stats.teams.length > 0 && (
+            <div className="bp-sc-comp">
+              <div className="bp-sc-comp-head"><strong>Estadísticas complementarias · +0,5 goles HT</strong><span>Temporadas {statSeasons(stats) || '—'}</span></div>
+              <div className="bp-sc-stats-grid">
+                {[fx.home_team.id, fx.away_team.id].map((id, i) => <TeamStatsCard key={id ?? i} stats={teamStats(id)} side={i === 0 ? 'Local' : 'Visitante'} />)}
+              </div>
+              <p className="bp-sc-prov">Consulta: {consultTime(stats)} · consulta complementaria independiente de los siete indicadores.</p>
+            </div>
+          )}
+
+          {analysis && (
+            <>
+              <div className="bp-sc-title">
+                <strong>{analysis.market} · {analysis.descriptive_average == null ? '—' : `${Math.round(analysis.descriptive_average)}%`} promedio descriptivo</strong>
+                <span>{analysis.indicators_with_data} de {analysis.indicator_count} indicadores disponibles · no es una probabilidad calibrada{comps.length > 0 ? ` · competiciones: ${comps.join(', ')}` : ''}</span>
+              </div>
+              <div className="bp-sc-grid">
+                {analysis.indicators.map(i => <Indicator key={i.key} ind={i} />)}
+              </div>
+              {analysis.indicators.some(i => i.sample_size < i.requested_size) && <p className="bp-note"><b>* Muestra incompleta.</b> El porcentaje usa solo los partidos válidos disponibles; no se completó con ceros ni se inventaron registros.</p>}
+              <p className="bp-sc-method">Se excluyen amistosos; se incluyen partidos de liga y copa anteriores al inicio del encuentro. H2H utiliza los últimos diez cruces disponibles con marcador HT válido.</p>
+              {analysis.historical_warning && <div className="bp-warn">{analysis.historical_warning}</div>}
+              {analysis.data_status === 'partial' && <p className="bp-sc-method">Cobertura histórica parcial; revisá la cantidad real de partidos de cada frecuencia.</p>}
           <details className="bp-scan-used">
             <summary>Ver partidos usados por el Escáner</summary>
             {analysis.indicators.map(i => (
@@ -134,8 +183,10 @@ export function ScannerView({ fx, analysis, stats, competition, error, loading }
               </section>
             ))}
           </details>
-        </>
-      )}
+            </>
+          )}
+        </details>
+      </article>
 
       <div className="bp-scan-head" style={{ marginTop: 14 }}>
         <div>
