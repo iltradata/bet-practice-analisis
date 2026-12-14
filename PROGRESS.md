@@ -12,7 +12,8 @@
 | Bet Practice modo real | ✅ `src/realApi.ts`, `src/components/RealDataView.tsx`; selector Demo/Reales en barra y Perfil |
 | Pruebas | ✅ Backend 153 OK · Bet Practice 29 OK (vitest) + build · Escáner frontend build OK |
 | Railway | ✅ Auto-deploy desde `main` de `iltradata/escaner` (servicio `industrious-expression`, root `/backend`) |
-| GitHub Pages | ⏳ Se publica con el push a `main` (workflow `pages.yml`) |
+| GitHub Pages | ✅ Workflow `pages.yml` exitoso (commit 937862c); verificado en https://iltradata.github.io/bet-practice-analisis/ con datos reales |
+| Verificación producción | ✅ H2H: `head_to_head` requested_size 10, sample 10; `/api/v1/quota` y `/api/v1/admin/quota` → 401; odds con parámetro inválido → 422; Escáner frontend carga 829 partidos |
 
 ## Cómo continuar
 
