@@ -1,0 +1,886 @@
+// Pre partido: partidos del día con cuota real, cuota de la casa, valor, estadísticas, rachas y criterios.
+// Los números salen de los históricos reales de cada liga (backend propio → API-Football con control de cuota).
+// Para no gastar consultas, solo se calculan las ligas elegidas (países, ligas o favoritas del perfil).
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { statusKind, type RealAnalysis, type RealOdds } from '../../realApi';
+import { cachedOdds, cachedScanner, loadOdds, loadScanner, useFixtures, useHistories, type StudioFixture } from '../data';
+import {
+  MARKETS, MARKET_BY_ID, MARKET_GROUPS, SAMPLE_LABELS, bookOddsFor, buildTeamIndex, estimate, orient, ppg, seasonsFor, teamSample, valuePct,
+  type HistMatch, type MarketEstimate, type SampleMode, type TeamIndex,
+} from '../engine';
+import {
+  CRITERIA, DEFAULT_STATS, STATS, STAT_BY_ID, STREAK_BY_ID, STREAK_KINDS, criteriaFor, defaultStreaks, marketOrDefault, ppgLevel, statFor, statLevel, streakFor,
+  type CriteriaResult, type StatValue, type StreakValue,
+} from '../prematch';
+import { uid, useStudio, type Range, type SortKey } from '../store';
+import { BetDialog } from './shared';
+import { OTHER_STATUS, dateKey, go, hour, odd, shiftDate, shortDate, type Route } from '../ui';
+
+const MAX_MARKETS = 10;
+const MAX_STATS = 5;
+const MAX_STREAKS = 3;
+
+const SORTS: { id: SortKey; label: string }[] = [
+  { id: 'time', label: 'Por hora' }, { id: 'league', label: 'Por liga' }, { id: 'ppg_home', label: 'PPG local' }, { id: 'ppg_away', label: 'PPG visitante' },
+  { id: 'value', label: 'Valor % (mayor primero)' }, { id: 'fair', label: 'Cuota real (menor primero)' }, { id: 'book', label: 'Cuota de la casa (mayor primero)' },
+  { id: 'crit_avg', label: 'Criterios: promedio descriptivo (mayor primero)' }, { id: 'crit_min', label: 'Criterios: criterio más bajo (mayor primero)' },
+];
+type StatusTab = 'all' | 'fav' | 'pending' | 'live' | 'finished';
+
+type Row = {
+  fx: StudioFixture;
+  ready: boolean;
+  est: Map<string, MarketEstimate>;
+  ppgH: number | null;
+  ppgA: number | null;
+  stats: Map<string, StatValue>;
+  streaks: Map<string, { home: StreakValue; away: StreakValue }>;
+  crit: CriteriaResult | null;
+};
+
+const widest = (modes: SampleMode[]): SampleMode => (modes.includes('current_2last') ? 'current_2last' : 'current_last');
+
+function bookClass(name: string) {
+  const n = name.toLowerCase();
+  if (n.includes('365')) return ['b365', '365'];
+  if (n.includes('pinnacle')) return ['pin', 'PIN'];
+  if (n.includes('1xbet')) return ['x1', '1X'];
+  return ['', name.replace(/[^A-Za-z0-9]/g, '').slice(0, 3).toUpperCase()];
+}
+const pctClass = (v: number | null) => (v == null ? '' : v >= 0.7 ? 'g' : v >= 0.6 ? 'o' : 'r');
+const inRange = (v: number | null | undefined, r: Range | undefined) => !r || ((r.min == null || (v != null && v >= r.min)) && (r.max == null || (v != null && v <= r.max)));
+
+export function PrePartido({ route }: { route: Route }) {
+  const studio = useStudio();
+  const { settings, updateSettings, profile, user, criteria, presets, savePresets, favFixtures, toggleFavFixture, notify } = studio;
+  const [date, setDate] = useState(route.query.get('date') ?? dateKey());
+  const [refresh, setRefresh] = useState(0);
+  const fx = useFixtures(date, refresh);
+  const [tab, setTab] = useState<StatusTab>('all');
+  const [showCountries, setShowCountries] = useState(false);
+  const [countryQ, setCountryQ] = useState('');
+  const [countries, setCountries] = useState<string[]>([]);
+  const [leagues, setLeagues] = useState<number[]>([]);
+  const [stats, setStats] = useState<string[]>([]);
+  const [streaks, setStreaks] = useState<string[]>([]);
+  const [book, setBook] = useState('best');
+  const [hideNoOdds, setHideNoOdds] = useState(false);
+  const [sort, setSort] = useState<SortKey>('time');
+  const [ranges, setRanges] = useState<Record<string, Range>>({});
+  const [allCriteria, setAllCriteria] = useState(false);
+  const [calcVisible, setCalcVisible] = useState(false);
+  const STEP = Math.max(10, settings.pageSize || 40);
+  const [limit, setLimit] = useState(STEP);
+  const [odds, setOdds] = useState<Map<number, RealOdds>>(new Map());
+  const [scan, setScan] = useState<Map<number, RealAnalysis | 'error'>>(new Map());
+  const [busy, setBusy] = useState<'' | 'odds' | 'scan'>('');
+  const [modal, setModal] = useState<{ kind: 'matches' | 'sample'; fx: StudioFixture } | null>(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [betFor, setBetFor] = useState<StudioFixture | null>(null);
+  const [sideOpen, setSideOpen] = useState(false);
+  const markets = settings.markets.length ? settings.markets : user.favMarkets;
+  const main = markets[0];
+  const shownStats = stats.length ? stats : DEFAULT_STATS;
+  const shownStreaks = streaks.length ? streaks : defaultStreaks(main);
+  const favIds = useMemo(() => new Set(favFixtures.map(f => f.id)), [favFixtures]);
+
+  useEffect(() => { setLimit(STEP); }, [date, tab, countries, leagues, ranges, sort, STEP]);
+  useEffect(() => { setCalcVisible(false); }, [date]);
+
+  // ---------- conteos ----------
+  const kinds = useMemo(() => {
+    const c = { all: fx.items.length, fav: 0, pending: 0, live: 0, finished: 0 };
+    for (const f of fx.items) {
+      const k = statusKind(f.status.short);
+      if (k === 'live') c.live++; else if (k === 'finished') c.finished++; else c.pending++;
+      if (user.favLeagues.length ? f.league_id != null && user.favLeagues.includes(f.league_id) : true) c.fav++;
+    }
+    return c;
+  }, [fx.items, user.favLeagues]);
+  const countryList = useMemo(() => {
+    const m = new Map<string, { name: string; flag: string | null; n: number }>();
+    for (const f of fx.items) {
+      const name = f.country ?? 'Mundo';
+      const c = m.get(name) ?? { name, flag: f.country_flag ?? null, n: 0 };
+      c.n++; m.set(name, c);
+    }
+    return [...m.values()].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
+  }, [fx.items]);
+  const leagueTree = useMemo(() => {
+    const m = new Map<string, Map<number, string>>();
+    for (const f of fx.items) {
+      if (f.league_id == null) continue;
+      const c = f.country ?? 'Mundo';
+      if (!m.has(c)) m.set(c, new Map());
+      m.get(c)!.set(f.league_id, f.competition);
+    }
+    return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([country, ls]) => ({ country, leagues: [...ls.entries()].sort((a, b) => a[1].localeCompare(b[1])) }));
+  }, [fx.items]);
+
+  // ---------- filtro base ----------
+  const base = useMemo(() => fx.items.filter(f => {
+    const k = statusKind(f.status.short);
+    if (tab === 'live' && k !== 'live') return false;
+    if (tab === 'finished' && k !== 'finished') return false;
+    if (tab === 'pending' && (k === 'live' || k === 'finished')) return false;
+    if (tab === 'fav' && user.favLeagues.length && !(f.league_id != null && user.favLeagues.includes(f.league_id))) return false;
+    if (countries.length && !countries.includes(f.country ?? 'Mundo')) return false;
+    if (leagues.length && !(f.league_id != null && leagues.includes(f.league_id))) return false;
+    return true;
+  }).sort((a, b) => Date.parse(a.date) - Date.parse(b.date) || a.competition.localeCompare(b.competition)), [fx.items, tab, countries, leagues, user.favLeagues]);
+
+  // Ligas que se calculan: las elegidas, las favoritas del perfil o (a pedido) las visibles.
+  const chosen = countries.length > 0 || leagues.length > 0;
+  const scope = useMemo(() => {
+    if (chosen) return base;
+    const fav = user.favLeagues.length ? base.filter(f => f.league_id != null && user.favLeagues.includes(f.league_id)) : [];
+    if (calcVisible) return [...new Set([...fav, ...base.slice(0, limit)])];
+    return fav;
+  }, [chosen, base, user.favLeagues, calcVisible, limit]);
+
+  const loadMode = widest([profile.sample, user.stats.sample, user.streaks.sample]);
+  const keys = useMemo(() => {
+    const out: { leagueId: number; season: number }[] = [];
+    const seen = new Set<string>();
+    for (const f of scope) {
+      if (f.league_id == null || f.league_season == null) continue;
+      for (const s of seasonsFor(loadMode, f.league_season)) {
+        const k = `${f.league_id}:${s}`;
+        if (!seen.has(k)) { seen.add(k); out.push({ leagueId: f.league_id, season: s }); }
+      }
+    }
+    return out;
+  }, [scope, loadMode]);
+  const hist = useHistories(keys);
+  const index: TeamIndex = useMemo(() => buildTeamIndex(hist.matches), [hist.matches]);
+
+  useEffect(() => {
+    const next = new Map<number, RealOdds>();
+    const nextScan = new Map<number, RealAnalysis>();
+    for (const f of scope) {
+      const o = cachedOdds(f.id); if (o) next.set(f.id, o);
+      const a = cachedScanner(f.id); if (a) nextScan.set(f.id, a);
+    }
+    if (next.size) setOdds(prev => new Map([...prev, ...next]));
+    if (nextScan.size) setScan(prev => new Map([...prev, ...nextScan]));
+  }, [scope]);
+
+  const rows = useMemo(() => {
+    const scopeIds = new Set(scope.map(f => f.id));
+    const out = new Map<number, Row>();
+    for (const f of base) {
+      const row: Row = { fx: f, ready: false, est: new Map(), ppgH: null, ppgA: null, stats: new Map(), streaks: new Map(), crit: null };
+      out.set(f.id, row);
+      const h = f.home_team.id; const a = f.away_team.id; const season = f.league_season;
+      if (!scopeIds.has(f.id) || h == null || a == null || season == null || f.league_id == null) continue;
+      const st = seasonsFor(profile.sample, season).map(s => hist.status.get(`${f.league_id}:${s}`));
+      if (!(st.every(s => s === 'ready' || s === 'error') && st.some(s => s === 'ready'))) continue;
+      const t = Date.parse(f.date);
+      const ref = { homeId: h, awayId: a, t, season };
+      row.ready = true;
+      for (const id of markets) { const m = MARKET_BY_ID.get(id); if (m) row.est.set(id, estimate(index, ref, profile, m)); }
+      row.ppgH = ppg(teamSample(index, h, user.ppgSplit ? 'home' : 'both', 'current', t, season), h);
+      row.ppgA = ppg(teamSample(index, a, user.ppgSplit ? 'away' : 'both', 'current', t, season), a);
+      for (const sid of shownStats) { const d = STAT_BY_ID.get(sid); if (d) row.stats.set(sid, statFor(index, h, a, t, season, user.stats, d)); }
+      for (const kid of shownStreaks) {
+        const k = STREAK_BY_ID.get(kid); if (!k) continue;
+        row.streaks.set(kid, {
+          home: streakFor(index, h, 'home', user.streaks.homeAs, user.streaks.sample, t, season, k),
+          away: streakFor(index, a, 'away', user.streaks.awayAs, user.streaks.sample, t, season, k),
+        });
+      }
+      if (criteria) row.crit = criteriaFor(index, h, a, t, marketOrDefault(main), criteria);
+    }
+    return out;
+  }, [base, scope, hist.status, index, markets, profile, user, shownStats, shownStreaks, criteria, main]);
+
+  const bestFor = useCallback((fid: number, marketId: string) => {
+    const m = MARKET_BY_ID.get(marketId);
+    const list = m ? bookOddsFor(odds.get(fid), m) : [];
+    if (book === 'best') return list[0] ?? null;
+    return list.find(b => b.bookmaker === book) ?? null;
+  }, [odds, book]);
+  const scannerAvg = (fid: number) => { const a = scan.get(fid); return a && a !== 'error' && a.descriptive_average != null ? a.descriptive_average / 100 : null; };
+
+  // ---------- filtros de rango y orden ----------
+  const activeRanges = Object.entries(ranges).filter(([, r]) => r.min != null || r.max != null);
+  const filtering = activeRanges.length > 0 || allCriteria || hideNoOdds;
+  const list = useMemo(() => {
+    let out = base.map(f => rows.get(f.id)!).filter(Boolean);
+    if (filtering) {
+      out = out.filter(r => {
+        if (hideNoOdds && !bestFor(r.fx.id, main)) return false;
+        if (activeRanges.length === 0 && !allCriteria) return true;
+        if (!r.ready) return false;
+        for (const [key, rg] of activeRanges) {
+          const [kind, id, side] = key.split(':');
+          let v: number | null | undefined = null;
+          if (kind === 'm') {
+            const e = r.est.get(id);
+            const b = bestFor(r.fx.id, id);
+            v = side === 'fair' ? e?.fair : side === 'book' ? b?.odd : valuePct(b?.odd, e?.prob ?? null);
+          } else if (kind === 's') {
+            const s = r.stats.get(id); v = side === 'home' ? s?.home : side === 'away' ? s?.away : s?.avg;
+          } else if (kind === 'k') {
+            const s = r.streaks.get(id); v = side === 'home' ? s?.home.current : s?.away.current;
+          } else if (kind === 'v') {
+            v = id === 'ppg_home' ? r.ppgH : id === 'ppg_away' ? r.ppgA : r.est.get(main)?.n;
+          } else if (kind === 'c') {
+            v = id === 'avg' ? (r.crit?.avg ?? null) : (r.crit?.min ?? null);
+            if (v != null) v *= 100;
+          }
+          if (!inRange(v, rg)) return false;
+        }
+        if (allCriteria && !r.crit?.allPass) return false;
+        return true;
+      });
+    }
+    const key = (r: Row): number => {
+      const e = r.est.get(main);
+      const b = bestFor(r.fx.id, main);
+      switch (sort) {
+        case 'ppg_home': return -(r.ppgH ?? -9);
+        case 'ppg_away': return -(r.ppgA ?? -9);
+        case 'value': return -(valuePct(b?.odd, e?.prob ?? null) ?? -999);
+        case 'fair': return e?.fair ?? 999;
+        case 'book': return -(b?.odd ?? -9);
+        case 'crit_avg': return -(r.crit?.avg ?? -1);
+        case 'crit_min': return -(r.crit?.min ?? -1);
+        default: return 0;
+      }
+    };
+    if (sort === 'league') out.sort((a, b) => `${a.fx.country}${a.fx.competition}`.localeCompare(`${b.fx.country}${b.fx.competition}`));
+    else if (sort !== 'time') out.sort((a, b) => key(a) - key(b));
+    return out;
+  }, [base, rows, filtering, hideNoOdds, activeRanges, allCriteria, bestFor, main, sort]);
+
+  const visible = list.slice(0, limit);
+  const totalLeagues = useMemo(() => new Set(fx.items.map(f => f.league_id)).size, [fx.items]);
+  const listLeagues = useMemo(() => new Set(list.map(r => r.fx.league_id)).size, [list]);
+  const readyVisible = visible.filter(r => r.ready);
+  const bookmakers = useMemo(() => {
+    const s = new Set<string>(user.favBooks);
+    for (const o of odds.values()) for (const b of o.bookmakers) s.add(b.name);
+    return [...s].sort();
+  }, [odds, user.favBooks]);
+
+  async function loadVisibleOdds() {
+    const todo = visible.filter(r => !odds.has(r.fx.id) && statusKind(r.fx.status.short) !== 'finished').slice(0, 40);
+    if (!todo.length) { notify('Las cuotas de los partidos visibles ya están cargadas.'); return; }
+    setBusy('odds');
+    let failed = 0;
+    await Promise.all(todo.map(async r => {
+      try { const o = await loadOdds(r.fx.id); setOdds(prev => new Map(prev).set(r.fx.id, o)); } catch { failed++; }
+    }));
+    setBusy('');
+    notify(failed ? `Cuotas: ${todo.length - failed} cargadas, ${failed} con error del proveedor o límite.` : `Cuotas cargadas (${todo.length}).`, failed ? 'error' : 'ok');
+  }
+  const scanTodo = readyVisible.filter(r => !scan.has(r.fx.id));
+  async function analyzeScanner() {
+    if (!scanTodo.length) return;
+    setBusy('scan');
+    let failed = 0;
+    for (const r of scanTodo.slice(0, 25)) {
+      try { const a = await loadScanner(r.fx.id); setScan(prev => new Map(prev).set(r.fx.id, a)); } catch { failed++; setScan(prev => new Map(prev).set(r.fx.id, 'error')); }
+    }
+    setBusy('');
+    notify(failed ? `Escáner: ${failed} partidos sin análisis (proveedor o límite).` : 'Análisis del Escáner listo.', failed ? 'error' : 'ok');
+  }
+
+  function toggle<T>(arr: T[], v: T, max = Infinity): T[] {
+    if (arr.includes(v)) return arr.filter(x => x !== v);
+    if (arr.length >= max) { notify(`Máximo ${max}.`, 'error'); return arr; }
+    return [...arr, v];
+  }
+  const setMarkets = (ids: string[]) => updateSettings({ markets: ids.length ? ids : user.favMarkets });
+
+  // ---------- presets ----------
+  const [presetId, setPresetId] = useState('');
+  const [presetName, setPresetName] = useState('');
+  function savePreset() {
+    const name = presetName.trim();
+    if (!name) return;
+    savePresets([...presets, {
+      id: uid(), name, markets, leagues, statFilters: [], minValue: null, sort, createdAt: new Date().toISOString(),
+      stats, streaks, book, hideNoOdds, ranges, allCriteria,
+    }]);
+    setPresetName('');
+    notify(`Preset «${name}» guardado`);
+  }
+  function loadPreset() {
+    const p = presets.find(x => x.id === presetId);
+    if (!p) return;
+    setMarkets(p.markets); setLeagues(p.leagues); setSort(p.sort); setStats(p.stats ?? []); setStreaks(p.streaks ?? []);
+    setBook(p.book ?? 'best'); setHideNoOdds(!!p.hideNoOdds); setRanges(p.ranges ?? {}); setAllCriteria(!!p.allCriteria);
+    notify(`Preset «${p.name}» cargado`);
+  }
+
+  // ---------- columnas ----------
+  const cols = `var(--card-w, 260px) repeat(${markets.length}, 150px) repeat(${shownStats.length}, 64px) repeat(${shownStreaks.length}, 104px) ${criteria ? '128px' : ''} 70px`;
+  const minW = 260 + markets.length * 160 + shownStats.length * 74 + shownStreaks.length * 114 + (criteria ? 138 : 0) + 80;
+
+  const sidebar = (
+    <aside className={`bp-side ${sideOpen ? '' : 'collapsed'}`}>
+      <button type="button" className="bp-pill bp-mobile-only" onClick={() => setSideOpen(o => !o)}>{sideOpen ? '▾ Ocultar filtros' : '▸ Filtros, mercados y orden'}</button>
+      <Section title="Ligas" count={leagues.length || undefined}>
+        <LeaguePicker tree={leagueTree} selected={leagues} onChange={setLeagues} />
+      </Section>
+      <Section title={`Mercados (${markets.length})`} open>
+        <MarketSection markets={markets} favorites={user.favMarkets} onChange={setMarkets} />
+      </Section>
+      <Section title={`Estadísticas (${stats.length}/${MAX_STATS})`}>
+        <p className="bp-note">{stats.length}/{MAX_STATS} seleccionadas · sin elegir se muestran {DEFAULT_STATS.map(s => STAT_BY_ID.get(s)?.short).join(' y ')}</p>
+        <SearchList
+          items={STATS.map(s => ({ id: s.id, label: s.label, disabled: !s.available, note: s.available ? undefined : 'sin datos' }))}
+          selected={stats} onToggle={id => setStats(a => toggle(a, id, MAX_STATS))}
+        />
+        <p className="bp-note">Corners, tiros y tarjetas: el backend solo guarda marcadores (final y descanso), así que esas estadísticas no se pueden calcular y quedan deshabilitadas.</p>
+      </Section>
+      <Section title={`Rachas (${streaks.length}/${MAX_STREAKS})`}>
+        <p className="bp-note">{streaks.length}/{MAX_STREAKS} seleccionadas · sin elegir se usan las del mercado principal</p>
+        <SearchList items={STREAK_KINDS.map(k => ({ id: k.id, label: k.label }))} selected={streaks} onToggle={id => setStreaks(a => toggle(a, id, MAX_STREAKS))} />
+      </Section>
+      <Section title="Casa de apuestas" open>
+        <select className="full" value={book} onChange={e => setBook(e.target.value)} aria-label="Casa de apuestas">
+          <option value="best">Mejor cuota</option>
+          {bookmakers.map(b => <option key={b} value={b}>{b}</option>)}
+        </select>
+        <label className="bp-row" style={{ marginTop: 8, fontSize: 12.5 }}>
+          <input type="checkbox" checked={hideNoOdds} onChange={e => setHideNoOdds(e.target.checked)} /> Ocultar partidos sin cuota del mercado principal
+        </label>
+      </Section>
+      <Section title="Ordenar" open>
+        <select className="full" value={sort} onChange={e => setSort(e.target.value as SortKey)} aria-label="Ordenar">
+          {SORTS.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
+        </select>
+      </Section>
+      <Section title="Perfil" open>
+        <select className="full" value={user.id} aria-label="Perfil" onChange={e => {
+          const u = settings.userProfiles.find(x => x.id === e.target.value);
+          if (u) updateSettings({ activeUserId: u.id, activeProfileId: u.realId, markets: u.favMarkets });
+        }}>
+          {settings.userProfiles.map(u => <option key={u.id} value={u.id}>{u.name}{u.id === user.id ? ' (activo)' : ''}</option>)}
+        </select>
+        <p className="bp-note">Cuota real: {SAMPLE_LABELS[profile.sample]} · {profile.homeAs === 'both' && profile.awayAs === 'both' ? 'Ambos' : 'Local/Visitante'} · <button type="button" className="bp-a" onClick={() => go('perfil')}>editar</button></p>
+      </Section>
+      <Section title="Presets">
+        <select className="full" value={presetId} onChange={e => setPresetId(e.target.value)} aria-label="Preset">
+          <option value="">— elegir —</option>
+          {presets.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
+        <div className="bp-row" style={{ margin: '6px 0' }}>
+          <button type="button" className="bp-pill sm" disabled={!presetId} onClick={loadPreset}>Cargar</button>
+          <button type="button" className="bp-pill sm" disabled={!presetId} aria-label="Borrar preset"
+            onClick={() => { savePresets(presets.filter(p => p.id !== presetId)); setPresetId(''); }}>🗑</button>
+        </div>
+        <div className="bp-row">
+          <input value={presetName} onChange={e => setPresetName(e.target.value)} placeholder="Nombre del preset" style={{ flex: 1, minWidth: 0 }} />
+          <button type="button" className="bp-pill sm" disabled={!presetName.trim()} onClick={savePreset}>Guardar</button>
+        </div>
+      </Section>
+      <button type="button" className="bp-addfilters" onClick={() => setFiltersOpen(true)}>＋ Añadir filtros{activeRanges.length || allCriteria ? ` (${activeRanges.length + (allCriteria ? 1 : 0)})` : ''}</button>
+    </aside>
+  );
+
+  return (
+    <div>
+      <div className="bp-daybar">
+        <button type="button" className="bp-pill bp-sq" aria-label="Día anterior" onClick={() => setDate(d => shiftDate(d, -1))}>◀</button>
+        <input type="date" value={date} onChange={e => e.target.value && setDate(e.target.value)} aria-label="Fecha" />
+        <button type="button" className="bp-pill bp-sq" aria-label="Día siguiente" onClick={() => setDate(d => shiftDate(d, 1))}>▶</button>
+        <button type="button" className={`bp-pill ${date === dateKey() ? 'on' : ''}`} onClick={() => setDate(dateKey())}>Hoy</button>
+        <button type="button" className="bp-pill" onClick={() => setRefresh(r => r + 1)} title="Volver a pedir los partidos del día">↻ Actualizar</button>
+        <span className="bp-sep" />
+        <StatusChip on={tab === 'all'} onClick={() => setTab('all')} label="Todos" n={kinds.all} />
+        <StatusChip on={tab === 'fav'} onClick={() => setTab('fav')} label="★ Favoritos" n={kinds.fav} />
+        <button type="button" className={`bp-pill bp-chip-round ${showCountries || countries.length ? 'on' : ''}`} onClick={() => setShowCountries(v => !v)}>
+          🌍 Países <b className="cnt">{countries.length || countryList.length}</b> {showCountries ? '▴' : '▾'}
+        </button>
+        <span className="bp-sep" />
+        <StatusChip on={tab === 'pending'} onClick={() => setTab('pending')} label="⏳ Por jugar" n={kinds.pending} />
+        <StatusChip on={tab === 'live'} onClick={() => setTab('live')} label={<><i className="bp-dot" /> En juego</>} n={kinds.live} />
+        <StatusChip on={tab === 'finished'} onClick={() => setTab('finished')} label="✓ Terminados" n={kinds.finished} />
+      </div>
+      {showCountries && (
+        <div className="bp-countries">
+          <div className="bp-row between">
+            <input value={countryQ} onChange={e => setCountryQ(e.target.value)} placeholder="Buscar país…" aria-label="Buscar país" />
+            {countries.length > 0 && <button type="button" className="bp-a" onClick={() => setCountries([])}>Limpiar ({countries.length})</button>}
+          </div>
+          <div className="bp-country-grid">
+            {countryList.filter(c => c.name.toLowerCase().includes(countryQ.trim().toLowerCase())).map(c => (
+              <button type="button" key={c.name} className={`bp-pill ${countries.includes(c.name) ? 'on' : ''}`} onClick={() => setCountries(a => toggle(a, c.name))}>
+                {c.flag && <img src={c.flag} alt="" loading="lazy" />}{c.name} <b className="cnt">{c.n}</b>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      <Help />
+      <div className="bp-layout">
+        {sidebar}
+        <section className="bp-content">
+          <p className="bp-summary">
+            Mostrando <b>{list.length}</b> partidos en <b>{listLeagues}</b> ligas (de un total de <b>{fx.items.length}</b> partidos en <b>{totalLeagues}</b> ligas) · perfil {user.name}
+            {fx.loading && <small> · cargando…</small>}{hist.pending > 0 && <small> · calculando {hist.pending} temporadas…</small>}
+          </p>
+          {fx.error && <div className="bp-warn">{fx.error}{fx.stale ? ` Se muestra una copia guardada (no actual) de ${fx.updatedAt ? shortDate(fx.updatedAt) : '—'}.` : ''}</div>}
+          {!chosen && !calcVisible && (
+            <div className="bp-warn">
+              Elegí uno o varios países en <b>🌍 Países</b> (o ligas en el panel <b>Ligas</b>) para calcular cuotas y rachas.{' '}
+              <button type="button" className="bp-a" onClick={() => setCalcVisible(true)}>Calcular los {Math.min(limit, base.length)} visibles</button>
+              {user.favLeagues.length > 0 && <> · las ligas favoritas del perfil se calculan solas.</>}
+            </div>
+          )}
+          <div className="bp-toolbar">
+            <span>{criteria ? `Criterios calculados con los partidos de cada liga (${criteria.name}).` : 'Sin criterios en este perfil.'}</span>
+            <button type="button" className="bp-pill sm" disabled={busy !== '' || !scanTodo.length || main !== 'ht_over05'} onClick={() => void analyzeScanner()}
+              title={main !== 'ht_over05' ? 'El Escáner analiza el mercado Más de 0,5 goles al descanso: ponelo como mercado principal.' : 'Analiza con el método completo del Escáner (consulta al backend; hasta 25 por vez).'}>
+              {busy === 'scan' ? 'Analizando…' : `Analizar como el Escáner (${Math.min(scanTodo.length, 25)})`}
+            </button>
+            <button type="button" className="bp-pill sm" disabled={busy !== ''} onClick={() => void loadVisibleOdds()} title="Una consulta por partido (con caché del backend).">
+              {busy === 'odds' ? 'Cargando cuotas…' : `Cargar cuotas de la casa (${visible.filter(r => !odds.has(r.fx.id)).length})`}
+            </button>
+          </div>
+          <div className="bp-table">
+            <div style={{ minWidth: minW }}>
+              <div className="bp-grid bp-head" style={{ gridTemplateColumns: cols }}>
+                <span>Partido</span>
+                {markets.map(id => <span key={id} className="mk" title={MARKET_BY_ID.get(id)?.label}>{MARKET_BY_ID.get(id)?.label ?? id}</span>)}
+                {shownStats.map(id => <span key={id} className="c">{STAT_BY_ID.get(id)?.short}</span>)}
+                {shownStreaks.map(id => <span key={id} className="c">{STREAK_BY_ID.get(id)?.label}</span>)}
+                {criteria && <span className="c">Criterios</span>}
+                <span />
+              </div>
+              {fx.loading && !fx.items.length && <p className="bp-muted" style={{ padding: 16 }}>Cargando partidos del día…</p>}
+              {!fx.loading && !list.length && <p className="bp-muted" style={{ padding: 16 }}>No hay partidos con estos filtros.</p>}
+              {visible.map(r => (
+                <MatchRow key={r.fx.id} r={r} cols={cols} markets={markets} stats={shownStats} streaks={shownStreaks} showCrit={!!criteria}
+                  fav={favIds.has(r.fx.id)} onFav={() => { const b = bestFor(r.fx.id, main); toggleFavFixture({ ...r.fx, pick: { marketId: main, odd: b?.odd ?? null, bookmaker: b?.bookmaker ?? null, strategy: user.name, savedAt: new Date().toISOString() } }); }} best={bestFor} scanner={scannerAvg(r.fx.id)}
+                  inScope={scope.some(s => s.id === r.fx.id)} pending={hist.pending > 0}
+                  onMatches={() => setModal({ kind: 'matches', fx: r.fx })} onSample={() => setModal({ kind: 'sample', fx: r.fx })}
+                  onOpen={() => go(`explorar/partido/${date}/${r.fx.id}`)} onBet={() => setBetFor(r.fx)}
+                  show={{ ppg: settings.showPpg, book: settings.showBook, value: settings.showValue }} />
+              ))}
+            </div>
+          </div>
+          {list.length > limit && <div className="bp-more"><button type="button" className="bp-pill" onClick={() => setLimit(l => l + STEP)}>Mostrar {Math.min(STEP, list.length - limit)} más ({list.length - limit} restantes)</button></div>}
+        </section>
+      </div>
+      {modal?.kind === 'matches' && <MatchesModal fx={modal.fx} index={index} markets={markets} onClose={() => setModal(null)} profileSample={profile} />}
+      {modal?.kind === 'sample' && <SampleModal fx={modal.fx} index={index} markets={markets} onClose={() => setModal(null)} />}
+      {filtersOpen && (
+        <FiltersModal markets={markets} stats={shownStats} streaks={shownStreaks} ranges={ranges} allCriteria={allCriteria} hasCriteria={!!criteria}
+          onApply={(r, all) => { setRanges(r); setAllCriteria(all); setFiltersOpen(false); if (!chosen && !calcVisible && Object.keys(r).length) setCalcVisible(true); }}
+          onClose={() => setFiltersOpen(false)} />
+      )}
+      {betFor && <BetDialog fixture={betFor} odds={odds.get(betFor.id) ?? null} defaultMarket={main} onClose={() => setBetFor(null)} />}
+    </div>
+  );
+}
+
+// ---------- piezas ----------
+
+function StatusChip({ on, onClick, label, n }: { on: boolean; onClick: () => void; label: ReactNode; n: number }) {
+  return <button type="button" className={`bp-pill bp-chip-round ${on ? 'on' : ''}`} onClick={onClick}>{label} <b className="cnt">{n}</b></button>;
+}
+
+export function Section({ title, count, open, children }: { title: string; count?: number; open?: boolean; children: ReactNode }) {
+  return (
+    <details className="bp-sec" open={open}>
+      <summary>{title}{count ? ` (${count})` : ''}</summary>
+      {children}
+    </details>
+  );
+}
+
+function Help() {
+  return (
+    <details className="bp-help">
+      <summary>ⓘ ¿Qué partidos usa?</summary>
+      <table>
+        <thead><tr><th>Parte</th><th>Qué partidos</th></tr></thead>
+        <tbody>
+          <tr><th>Cuota real</th><td>Partidos finalizados de cada equipo en esa liga según el perfil (p. ej. temporada actual + anterior; como local, visitante o ambos). Un cruce directo que aparece en las dos muestras cuenta una vez. Cuota real = partidos únicos / aciertos.</td></tr>
+          <tr><th>PPG</th><td>Puntos por partido en la temporada actual de la liga (ambas condiciones o local/visitante según el perfil).</td></tr>
+          <tr><th>Estadísticas y rachas</th><td>Muestra del perfil de estadísticas o de rachas. La racha es la actual; entre paréntesis, la máxima de la muestra.</td></tr>
+          <tr><th>Criterios · solo liga</th><td>Siete tramos como el Escáner (local últ. 20, local en casa últ. 10, local últ. 6, lo mismo del visitante y H2H últ. 10) pero solo con partidos de esa liga ya descargados (sin consultas extra).</td></tr>
+          <tr><th>Criterios · Escáner</th><td>Con «Analizar como el Escáner» se usa el método completo del Escáner (todas las competiciones y H2H 10) para Más de 0,5 goles al descanso.</td></tr>
+        </tbody>
+      </table>
+      <p>Solo partidos terminados antes del que se analiza. Si falta el marcador al descanso, ese partido no cuenta. Un equipo ascendido tiene menos partidos en la muestra.</p>
+    </details>
+  );
+}
+
+export function LeaguePicker({ tree, selected, onChange }: { tree: { country: string; leagues: [number, string][] }[]; selected: number[]; onChange: (ids: number[]) => void }) {
+  const [q, setQ] = useState('');
+  const query = q.trim().toLowerCase();
+  const shown = tree.map(c => ({ ...c, leagues: c.leagues.filter(([, n]) => !query || n.toLowerCase().includes(query) || c.country.toLowerCase().includes(query)) })).filter(c => c.leagues.length);
+  return (
+    <>
+      <input className="full" value={q} onChange={e => setQ(e.target.value)} placeholder="🔍 Buscar país o liga…" aria-label="Buscar país o liga" />
+      <div className="bp-row between" style={{ marginTop: 6, fontSize: 11.5 }}>
+        <span className="bp-muted">{selected.length ? `${selected.length} elegidas` : 'Todas las ligas'}</span>
+        <button type="button" className="bp-a" onClick={() => onChange([])}>Limpiar todo</button>
+      </div>
+      <div className="bp-list">
+        {shown.map(c => {
+          const ids = c.leagues.map(([id]) => id);
+          const all = ids.every(id => selected.includes(id));
+          return (
+            <div key={c.country}>
+              <label className="country"><input type="checkbox" checked={all} onChange={() => onChange(all ? selected.filter(x => !ids.includes(x)) : [...new Set([...selected, ...ids])])} />{c.country}</label>
+              {c.leagues.map(([id, name]) => (
+                <label key={id} className="sub"><input type="checkbox" checked={selected.includes(id)} onChange={() => onChange(selected.includes(id) ? selected.filter(x => x !== id) : [...selected, id])} />{name}</label>
+              ))}
+            </div>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+export function MarketSection({ markets, favorites, onChange }: { markets: string[]; favorites: string[]; onChange: (ids: string[]) => void }) {
+  const [cat, setCat] = useState<string>('mine');
+  const [q, setQ] = useState('');
+  const query = q.trim().toLowerCase();
+  const pool = MARKETS.filter(m => (cat === 'mine' ? favorites.includes(m.id) : cat === 'all' ? true : m.group === cat) && (!query || m.label.toLowerCase().includes(query)));
+  const toggle = (id: string) => {
+    if (markets.includes(id)) onChange(markets.filter(x => x !== id));
+    else if (markets.length < MAX_MARKETS) onChange([...markets, id]);
+  };
+  return (
+    <>
+      <div className="bp-chips">
+        {markets.map((id, i) => (
+          <span key={id} className={`bp-mchip ${i === 0 ? 'main' : ''}`} title={i === 0 ? 'Mercado principal' : 'Hacer principal'}
+            onClick={() => i > 0 && onChange([id, ...markets.filter(x => x !== id)])} style={{ cursor: i > 0 ? 'pointer' : 'default' }}>
+            {MARKET_BY_ID.get(id)?.label ?? id}
+            <button type="button" aria-label="Quitar" onClick={e => { e.stopPropagation(); onChange(markets.filter(x => x !== id)); }}>✕</button>
+          </span>
+        ))}
+      </div>
+      <p className="bp-note">{markets.length}/{MAX_MARKETS} · el primero es el principal (tocá otro para hacerlo principal)</p>
+      <div className="bp-tabs">
+        {[['mine', 'Mis mercados'], ...MARKET_GROUPS.map(g => [g, g]), ['all', 'Todos']].map(([id, label]) => (
+          <button type="button" key={id} className={`bp-pill ${cat === id ? 'on' : ''}`} onClick={() => setCat(id)}>{label}</button>
+        ))}
+      </div>
+      <input className="full" value={q} onChange={e => setQ(e.target.value)} placeholder="Buscar mercado…" aria-label="Buscar mercado" />
+      <div className="bp-list">
+        {MARKET_GROUPS.map(g => {
+          const items = pool.filter(m => m.group === g);
+          if (!items.length) return null;
+          return (
+            <div key={g}>
+              <div className="grp">{g}</div>
+              {items.map(m => <label key={m.id}><input type="checkbox" checked={markets.includes(m.id)} onChange={() => toggle(m.id)} />{m.label}</label>)}
+            </div>
+          );
+        })}
+        {!pool.length && <p className="bp-note">{cat === 'mine' ? 'El perfil no tiene mercados favoritos (se eligen en Perfil).' : 'Sin resultados.'}</p>}
+      </div>
+    </>
+  );
+}
+
+export function SearchList({ items, selected, onToggle }: { items: { id: string; label: string; disabled?: boolean; note?: string }[]; selected: string[]; onToggle: (id: string) => void }) {
+  const [q, setQ] = useState('');
+  const query = q.trim().toLowerCase();
+  return (
+    <>
+      <input className="full" value={q} onChange={e => setQ(e.target.value)} placeholder="Buscar…" aria-label="Buscar" />
+      <div className="bp-list" style={{ maxHeight: 190 }}>
+        {items.filter(i => !query || i.label.toLowerCase().includes(query)).map(i => (
+          <label key={i.id} className={i.disabled ? 'dis' : ''}>
+            <input type="checkbox" disabled={i.disabled} checked={selected.includes(i.id)} onChange={() => onToggle(i.id)} />{i.label}
+            {i.note && <small className="bp-muted"> · {i.note}</small>}
+          </label>
+        ))}
+      </div>
+    </>
+  );
+}
+
+function MatchRow({ r, cols, markets, stats, streaks, showCrit, fav, onFav, best, scanner, inScope, pending, onMatches, onSample, onOpen, onBet, show }: {
+  show: { ppg: boolean; book: boolean; value: boolean }; r: Row; cols: string; markets: string[]; stats: string[]; streaks: string[]; showCrit: boolean; fav: boolean; onFav: () => void;
+  best: (fid: number, marketId: string) => { bookmaker: string; odd: number } | null; scanner: number | null; inScope: boolean; pending: boolean;
+  onMatches: () => void; onSample: () => void; onOpen: () => void; onBet: () => void;
+}) {
+  const f = r.fx;
+  const k = statusKind(f.status.short);
+  const time = k === 'live' ? `${f.status.elapsed ?? ''}' ${f.goals.home}-${f.goals.away}` : k === 'finished'
+    ? `${f.goals.home}-${f.goals.away}${f.halftime?.home != null ? ` (${f.halftime.home}-${f.halftime.away})` : ''}` : OTHER_STATUS[f.status.short] ?? hour(f.date);
+  const waiting = inScope && !r.ready ? (pending ? '…' : 'pocos datos') : '—';
+  return (
+    <div className="bp-grid bp-mrow" style={{ gridTemplateColumns: cols }}>
+      <div className="bp-card" role="button" tabIndex={0} onClick={onOpen} onKeyDown={e => e.key === 'Enter' && onOpen()} title="Abrir el análisis del partido">
+        <div className="bp-card-top">
+          {f.country_flag && <img src={f.country_flag} alt="" loading="lazy" />}
+          <span className="lg" title={f.competition}>{f.competition}</span>
+          <button type="button" className={`bp-star ${fav ? 'on' : ''}`} aria-label={fav ? 'Quitar de favoritos' : 'Agregar a favoritos'} onClick={e => { e.stopPropagation(); onFav(); }}>{fav ? '★' : '☆'}</button>
+          <span className={`bp-time ${k === 'live' ? 'live' : k === 'finished' ? 'fin' : OTHER_STATUS[f.status.short] ? 'other' : ''}`}>{time}</span>
+        </div>
+        <div className="bp-team"><span title={f.home_team.name}>{f.home_team.name}</span>{show.ppg && <b className={`bp-ppg ${r.ppgH == null ? 'na' : ppgLevel(r.ppgH)}`} title="PPG (puntos por partido)">{r.ppgH == null ? '—' : r.ppgH.toFixed(2)}</b>}</div>
+        <span className="bp-vs">vs</span>
+        <div className="bp-team" style={{ marginTop: 0 }}><span title={f.away_team.name}>{f.away_team.name}</span>{show.ppg && <b className={`bp-ppg ${r.ppgA == null ? 'na' : ppgLevel(r.ppgA)}`} title="PPG (puntos por partido)">{r.ppgA == null ? '—' : r.ppgA.toFixed(2)}</b>}</div>
+        <div className="bp-country">{f.country ?? 'Mundo'}</div>
+      </div>
+      {markets.map(id => {
+        const e = r.est.get(id);
+        const b = best(f.id, id);
+        const v = valuePct(b?.odd, e?.prob ?? null);
+        const [cls, abbr] = b ? bookClass(b.bookmaker) : ['', ''];
+        return (
+          <div key={id} className="bp-mk">
+            <div className="l1"><span className="bp-r">R</span>{e?.fair ? <><b className="bp-fair">{odd(e.fair)}</b><span className="bp-n">({e.n})</span></> : <span className="bp-muted">{r.ready ? (e && e.n ? 'sin aciertos' : 'pocos datos') : waiting}</span>}</div>
+            {show.book && <div className="l2">{b ? <><span className={`bp-bk ${cls}`} title={b.bookmaker}>{abbr}</span><span>{odd(b.odd)}</span>{show.value && v != null && <span className={`bp-val ${v >= 0 ? 'pos' : 'neg'}`}>{v >= 0 ? '+' : ''}{v.toFixed(1)}%</span>}</> : <span className="bp-muted">— —</span>}</div>}
+          </div>
+        );
+      })}
+      {stats.map(id => {
+        const s = r.stats.get(id);
+        if (!s) return <div key={id} className="bp-stat"><span /><span className="bp-muted">—</span></div>;
+        return (
+          <div key={id} className="bp-stat" title={`Muestra: local ${s.nHome}, visitante ${s.nAway}`}>
+            <span>L</span><b className={`rk${statLevel(id, s.home)}`}>{s.home == null ? '—' : s.home.toFixed(2)}</b>
+            <span>V</span><b className={`rk${statLevel(id, s.away)}`}>{s.away == null ? '—' : s.away.toFixed(2)}</b>
+            <span>Ø</span><b className={`rk${statLevel(id, s.avg)}`}>{s.avg == null ? '—' : s.avg.toFixed(2)}</b>
+          </div>
+        );
+      })}
+      {streaks.map(id => {
+        const s = r.streaks.get(id);
+        if (!s) return <div key={id} className="bp-stk"><span /><span className="bp-muted">—</span></div>;
+        const cell = (v: StreakValue) => <><b className={v.n === 0 ? '' : v.current === 0 ? 'zero' : v.current >= 3 || v.current === v.max ? 'hot' : ''}>{v.n ? v.current : '—'}</b> <em>(máx {v.max})</em></>;
+        return <div key={id} className="bp-stk"><span>L</span><span>{cell(s.home)}</span><span>V</span><span>{cell(s.away)}</span></div>;
+      })}
+      {showCrit && (
+        <div className="bp-crit">
+          <span><b className={`pct ${pctClass(scanner)}`}>{scanner == null ? '—' : `${Math.round(scanner * 100)}%`}</b> <span className="lab">Escáner</span></span>
+          <span><b className={`pct ${pctClass(r.crit?.avg ?? null)}`}>{r.crit?.avg == null ? '—' : `${Math.round(r.crit.avg * 100)}%`}</b> solo liga</span>
+          {r.crit && (
+            <span className="dots" title={r.crit.items.map(c => `${c.label}: ${c.rate == null ? 'sin datos' : `${c.hits}/${c.n}`}`).join('\n')}>
+              {r.crit.items.map(c => <i key={c.key} className={c.pass == null ? 'u' : c.pass ? 'p' : 'f'}>{c.pass == null ? '◌' : c.pass ? '●' : '○'}</i>)}
+            </span>
+          )}
+        </div>
+      )}
+      <div className="bp-act">
+        <button type="button" className="bp-pill" onClick={onMatches} disabled={!r.ready} aria-label="Partidos jugados de cada equipo">Partidos</button>
+        <button type="button" className="bp-pill" onClick={onSample} disabled={!r.ready} aria-label="Partidos usados en la cuota real">Muestra</button>
+        <button type="button" className="bp-pill" onClick={onBet} aria-label="Registrar en Mis partidos" title="Registrar en Mis partidos">🎫</button>
+      </div>
+    </div>
+  );
+}
+
+// ---------- ventanas ----------
+
+function BpModal({ title, onClose, wide, children, foot }: { title: string; onClose: () => void; wide?: boolean; children: ReactNode; foot?: ReactNode }) {
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', on);
+    return () => window.removeEventListener('keydown', on);
+  }, [onClose]);
+  return (
+    <div className="bp-modal-bg" onMouseDown={e => e.target === e.currentTarget && onClose()}>
+      <div className={`bp-modal ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
+        <header><h3>{title}</h3><button type="button" onClick={onClose} aria-label="Cerrar">✕</button></header>
+        <div className="bp-modal-body">{children}</div>
+        {foot && <div className="bp-modal-foot">{foot}</div>}
+      </div>
+    </div>
+  );
+}
+
+function MarketSelect({ markets, value, onChange }: { markets: string[]; value: string; onChange: (v: string) => void }) {
+  const ids = [...new Set([...markets, ...MARKETS.map(m => m.id)])];
+  return (
+    <select value={value} onChange={e => onChange(e.target.value)} aria-label="Mercado">
+      {ids.map(id => <option key={id} value={id}>{MARKET_BY_ID.get(id)?.label ?? id}</option>)}
+    </select>
+  );
+}
+
+function MatchesModal({ fx, index, markets, onClose, profileSample }: { fx: StudioFixture; index: TeamIndex; markets: string[]; onClose: () => void; profileSample: { sample: SampleMode; homeAs: 'home' | 'away' | 'both'; awayAs: 'home' | 'away' | 'both' } }) {
+  const [who, setWho] = useState<'home' | 'away' | 'h2h'>('home');
+  const [marketId, setMarketId] = useState(markets[0] ?? 'ht_over05');
+  const [lastN, setLastN] = useState(20);
+  const market = marketOrDefault(marketId);
+  const h = fx.home_team.id!; const a = fx.away_team.id!; const t = Date.parse(fx.date); const season = fx.league_season!;
+  const teamId = who === 'away' ? a : h;
+  const role: 'home' | 'away' = who === 'away' ? 'away' : 'home';
+  const used = new Set(teamSample(index, teamId, who === 'away' ? profileSample.awayAs : profileSample.homeAs, profileSample.sample, t, season).map(m => m.id));
+  const all = who === 'h2h'
+    ? (index.get(h) ?? []).filter(m => m.t < t && (m.home.id === a || m.away.id === a)).slice().reverse()
+    : (index.get(teamId) ?? []).filter(m => m.t < t).slice().reverse();
+  const rows = lastN ? all.slice(0, lastN) : all;
+  const hits = rows.filter(m => market.test(orient(m, teamId, role)) === true).length;
+  const valid = rows.filter(m => market.test(orient(m, teamId, role)) != null).length;
+  return (
+    <BpModal title={`Partidos · ${fx.home_team.name} vs ${fx.away_team.name}`} onClose={onClose} wide>
+      <div className="bp-row between" style={{ flexWrap: 'wrap', gap: 8 }}>
+        <div className="bp-row">
+          <button type="button" className={`bp-pill ${who === 'home' ? 'on' : ''}`} onClick={() => setWho('home')}>{fx.home_team.name}</button>
+          <button type="button" className={`bp-pill ${who === 'away' ? 'on' : ''}`} onClick={() => setWho('away')}>{fx.away_team.name}</button>
+          <button type="button" className={`bp-pill ${who === 'h2h' ? 'on' : ''}`} onClick={() => setWho('h2h')}>Enfrentamientos</button>
+        </div>
+        <div className="bp-row">
+          <MarketSelect markets={markets} value={marketId} onChange={setMarketId} />
+          <select value={lastN} onChange={e => setLastN(Number(e.target.value))} aria-label="Cantidad">
+            {[5, 10, 15, 20].map(n => <option key={n} value={n}>Últimos {n}</option>)}
+            <option value={0}>Todos</option>
+          </select>
+        </div>
+      </div>
+      <div className="bp-row" style={{ margin: '8px 0' }}>
+        <button type="button" className="bp-pill sm on">Solo {fx.competition}</button>
+        <span className="bp-note">Partidos de esta liga ya descargados (temporada actual y anterior).</span>
+      </div>
+      <p style={{ fontSize: 13, margin: '4px 0 8px' }}><b>{market.label}: {hits} de {valid} partidos ({valid ? Math.round(hits / valid * 100) : 0}%)</b> <small className="bp-muted">· ● = partido usado en la cuota real</small></p>
+      <div style={{ overflowX: 'auto' }}>
+        <table className="bp-dt">
+          <thead><tr><th>Fecha</th><th className="l">Local</th><th>FT</th><th>HT</th><th className="l">Visitante</th><th>Resultado</th><th>{market.short}</th><th /></tr></thead>
+          <tbody>{rows.map(m => {
+            const o = orient(m, teamId, 'home');
+            const res = o.h > o.a ? 'w' : o.h === o.a ? 'd' : 'l';
+            const test = market.test(orient(m, teamId, role));
+            return (
+              <tr key={m.id}>
+                <td>{shortDate(m.date)}</td>
+                <td className={`l ${m.home.id === teamId ? 'me' : ''}`}>{m.home.name}</td>
+                <td>{m.ft.home}-{m.ft.away}</td>
+                <td>{m.ht ? `${m.ht.home}-${m.ht.away}` : '—'}</td>
+                <td className={`l ${m.away.id === teamId ? 'me' : ''}`}>{m.away.name}</td>
+                <td><span className={`bp-res ${res}`}>{res === 'w' ? 'Ganó' : res === 'd' ? 'Empató' : 'Perdió'}</span></td>
+                <td className={test == null ? 'bp-muted' : test ? 'ok' : 'ko'}>{test == null ? '—' : test ? '✓' : '✗'}</td>
+                <td className="bp-used">{who !== 'h2h' && used.has(m.id) ? '●' : ''}</td>
+              </tr>
+            );
+          })}</tbody>
+        </table>
+        {!rows.length && <p className="bp-note">Sin partidos anteriores en los datos de la liga.</p>}
+      </div>
+    </BpModal>
+  );
+}
+
+function SampleModal({ fx, index, markets, onClose }: { fx: StudioFixture; index: TeamIndex; markets: string[]; onClose: () => void }) {
+  const { profile } = useStudio();
+  const [marketId, setMarketId] = useState(markets[0] ?? 'ht_over05');
+  const market = marketOrDefault(marketId);
+  const h = fx.home_team.id!; const a = fx.away_team.id!; const t = Date.parse(fx.date); const season = fx.league_season!;
+  const hs = teamSample(index, h, profile.homeAs, profile.sample, t, season);
+  const as = teamSample(index, a, profile.awayAs, profile.sample, t, season);
+  const seen = new Map<number, { m: HistMatch; from: 'local' | 'visitante'; r: boolean | null }>();
+  for (const m of hs) if (!seen.has(m.id)) seen.set(m.id, { m, from: 'local', r: market.test(orient(m, h, 'home')) });
+  for (const m of as) if (!seen.has(m.id)) seen.set(m.id, { m, from: 'visitante', r: market.test(orient(m, a, 'away')) });
+  const rows = [...seen.values()].filter(x => x.r != null).sort((x, y) => y.m.t - x.m.t);
+  const hits = rows.filter(x => x.r).length;
+  const e = estimate(index, { homeId: h, awayId: a, t, season }, profile, market);
+  const venue = (v: string) => (v === 'both' ? 'Ambos' : v === 'home' ? 'Local' : 'Visitante');
+  return (
+    <BpModal title={`Muestra · ${fx.home_team.name} vs ${fx.away_team.name}`} onClose={onClose} wide>
+      <div className="bp-row between" style={{ flexWrap: 'wrap', gap: 8 }}>
+        <MarketSelect markets={markets} value={marketId} onChange={setMarketId} />
+        <small className="bp-muted">Perfil <b style={{ color: 'var(--text)' }}>{profile.name}</b> · {SAMPLE_LABELS[profile.sample]} · Local como {venue(profile.homeAs)} · Visitante como {venue(profile.awayAs)}</small>
+      </div>
+      <p style={{ fontSize: 13, margin: '10px 0' }}>
+        <b>{hits}</b> aciertos en <b>{rows.length}</b> partidos únicos (local {hs.length}, visitante {as.length}; los enfrentamientos directos cuentan una vez)
+        {' '}→ cuota real <b>{odd(e.fair)}</b>{profile.method !== 'pooled' && <small className="bp-muted"> (este perfil usa la media de las dos frecuencias)</small>}
+      </p>
+      <div style={{ overflowX: 'auto' }}>
+        <table className="bp-dt">
+          <thead><tr><th>Fecha</th><th className="l">Local</th><th>FT</th><th>HT</th><th className="l">Visitante</th><th>Muestra de</th><th>{market.short}</th></tr></thead>
+          <tbody>{rows.map(({ m, from, r }) => (
+            <tr key={m.id}>
+              <td>{shortDate(m.date)}</td>
+              <td className={`l ${m.home.id === h || m.home.id === a ? 'me' : ''}`}>{m.home.name}</td>
+              <td>{m.ft.home}-{m.ft.away}</td><td>{m.ht ? `${m.ht.home}-${m.ht.away}` : '—'}</td>
+              <td className={`l ${m.away.id === h || m.away.id === a ? 'me' : ''}`}>{m.away.name}</td>
+              <td className="bp-muted">{from}</td>
+              <td className={r ? 'ok' : 'ko'}>{r ? '✓ Acierto' : '✗ Fallo'}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+        {!rows.length && <p className="bp-note">La muestra está vacía para este mercado.</p>}
+      </div>
+    </BpModal>
+  );
+}
+
+function RangeRow({ label, k, draft, set }: { label: string; k: string; draft: Record<string, Range>; set: (k: string, r: Range) => void }) {
+  const r = draft[k] ?? { min: null, max: null };
+  const [txt, setTxt] = useState({ min: r.min == null ? '' : String(r.min), max: r.max == null ? '' : String(r.max) });
+  useEffect(() => { if (r.min == null && r.max == null) setTxt(t => (t.min === '' && t.max === '' ? t : { min: '', max: '' })); }, [r.min, r.max]);
+  const num = (v: string) => { const n = Number(v.replace(',', '.')); return v.trim() === '' || !Number.isFinite(n) ? null : n; };
+  const change = (side: 'min' | 'max', v: string) => { setTxt(t => ({ ...t, [side]: v })); set(k, { ...r, [side]: num(v) }); };
+  return (
+    <div className="bp-range">
+      <span style={{ textAlign: 'left', color: 'var(--text)', fontSize: 12.5 }}>{label}</span>
+      <span>de</span><input inputMode="decimal" value={txt.min} onChange={e => change('min', e.target.value)} aria-label={`${label} desde`} />
+      <span>a</span><input inputMode="decimal" value={txt.max} onChange={e => change('max', e.target.value)} aria-label={`${label} hasta`} />
+    </div>
+  );
+}
+
+function FiltersModal({ markets, stats, streaks, ranges, allCriteria, hasCriteria, onApply, onClose }: {
+  markets: string[]; stats: string[]; streaks: string[]; ranges: Record<string, Range>; allCriteria: boolean; hasCriteria: boolean;
+  onApply: (r: Record<string, Range>, all: boolean) => void; onClose: () => void;
+}) {
+  const [tab, setTab] = useState<'m' | 's' | 'k' | 'v' | 'c'>('m');
+  const [draft, setDraft] = useState<Record<string, Range>>(ranges);
+  const [all, setAll] = useState(allCriteria);
+  const set = (k: string, r: Range) => setDraft(d => ({ ...d, [k]: r }));
+  const clean = () => Object.fromEntries(Object.entries(draft).filter(([, r]) => (r.min != null && Number.isFinite(r.min)) || (r.max != null && Number.isFinite(r.max))));
+  return (
+    <BpModal title="Añadir filtros" onClose={onClose}
+      foot={<><button type="button" className="bp-a" style={{ color: 'var(--muted)' }} onClick={() => { setDraft({}); setAll(false); }}>Quitar todos</button>
+        <button type="button" className="bp-pill on" onClick={() => onApply(clean(), all)}>Aplicar</button></>}>
+      <p className="bp-note" style={{ marginTop: 0 }}>Cada filtro es un rango «de … a …» (podés dejar un extremo vacío). Se muestran solo los partidos que cumplen todos.</p>
+      <div className="bp-row" style={{ flexWrap: 'wrap', margin: '8px 0' }}>
+        {([['m', 'Mercado'], ['s', 'Estadísticas'], ['k', 'Rachas'], ['v', 'Varios'], ['c', 'Criterios']] as const).map(([id, label]) => (
+          <button type="button" key={id} className={`bp-pill sm ${tab === id ? 'on' : ''}`} onClick={() => setTab(id)}>{label}</button>
+        ))}
+      </div>
+      {tab === 'm' && markets.map(id => (
+        <fieldset key={id} className="bp-fieldset"><legend>{MARKET_BY_ID.get(id)?.label}</legend>
+          <RangeRow label="Cuota real" k={`m:${id}:fair`} draft={draft} set={set} />
+          <RangeRow label="Cuota casa" k={`m:${id}:book`} draft={draft} set={set} />
+          <RangeRow label="Valor %" k={`m:${id}:value`} draft={draft} set={set} />
+        </fieldset>
+      ))}
+      {tab === 's' && stats.map(id => (
+        <fieldset key={id} className="bp-fieldset"><legend>{STAT_BY_ID.get(id)?.label}</legend>
+          <RangeRow label="Local" k={`s:${id}:home`} draft={draft} set={set} />
+          <RangeRow label="Visitante" k={`s:${id}:away`} draft={draft} set={set} />
+          <RangeRow label="Promedio Ø" k={`s:${id}:avg`} draft={draft} set={set} />
+        </fieldset>
+      ))}
+      {tab === 'k' && streaks.map(id => (
+        <fieldset key={id} className="bp-fieldset"><legend>{STREAK_BY_ID.get(id)?.label} · racha actual</legend>
+          <RangeRow label="Local" k={`k:${id}:home`} draft={draft} set={set} />
+          <RangeRow label="Visitante" k={`k:${id}:away`} draft={draft} set={set} />
+        </fieldset>
+      ))}
+      {tab === 'v' && (
+        <fieldset className="bp-fieldset"><legend>Varios</legend>
+          <RangeRow label="PPG local" k="v:ppg_home" draft={draft} set={set} />
+          <RangeRow label="PPG visitante" k="v:ppg_away" draft={draft} set={set} />
+          <RangeRow label="Muestra cuota real (n)" k="v:sample" draft={draft} set={set} />
+        </fieldset>
+      )}
+      {tab === 'c' && (hasCriteria ? (
+        <fieldset className="bp-fieldset"><legend>Criterios (método Escáner, solo liga)</legend>
+          <p className="bp-note">Se calculan sobre el mercado principal con los criterios del perfil ({CRITERIA.length} tramos; se editan en Perfil → Criterios). El promedio descriptivo es la media de los % de los criterios activos; no es una probabilidad.</p>
+          <label className="bp-row" style={{ fontSize: 12.5, margin: '6px 0' }}><input type="checkbox" checked={all} onChange={e => setAll(e.target.checked)} /> Cumple todos los criterios activos</label>
+          <RangeRow label="Promedio descriptivo %" k="c:avg" draft={draft} set={set} />
+          <RangeRow label="Criterio más bajo %" k="c:min" draft={draft} set={set} />
+        </fieldset>
+      ) : <p className="bp-note">El perfil activo no usa criterios.</p>)}
+    </BpModal>
+  );
+}

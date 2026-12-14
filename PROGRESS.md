@@ -50,6 +50,17 @@ Limitaciones del proveedor: sin cuotas históricas (backtesting con cuota fija d
 | Pulido visual | ✅ Encabezados de mercado rellenos, código de liga + bandera, tira compacta, totales del día, interruptor modo liga/partido, selector de ligas por país, Mis partidos rehecho, estados aplazado/cancelado |
 | Verificación | ✅ Backend 224 · BET PRACTICE 48 + build · Escáner build · flujo local: ingreso, reinicio, registro, liquidación, favoritos, presets |
 
+## Reconstrucción según la referencia Tano (2026-12-14)
+
+| Bloque | Estado |
+| --- | --- |
+| Shell | ✅ Barra superior oscura con pastillas (Pre partido, En vivo, Favoritos, Mis partidos, Explorador, Backtesting, Panel, Perfil), perfil activo, insignia de datos reales, Ajustes; Pre partido es la página inicial |
+| Pre partido | ✅ Barra de día, chips de estado y países, ayuda, panel lateral completo, tabla de tarjetas con cuota real/casa/valor, estadísticas, rachas y criterios, ventanas Partidos/Muestra/Añadir filtros, presets, orden, carga de cuotas y «Analizar como el Escáner» |
+| Perfil | ✅ Perfiles de usuario y subperfiles, criterios, favoritos |
+| En vivo / Favoritos | ✅ Rehechos con datos reales (xG/tiros/corners en vivo no disponibles) |
+| Verificación | ✅ 48 pruebas + tsc + build; prueba local con datos reales (128 partidos, cuotas reales, Escáner, filtros) a 1366×800 y 375×812 |
+| No replicado | Favoritos VIP (segunda lista), estadísticas de corners/tiros/tarjetas, umbrales de xG/tiros en vivo, vista móvil de la referencia (no se pudo observar) |
+
 ## Cómo continuar
 
 - Backend: `cd backend; .\.venv\Scripts\python.exe -m unittest discover -v`

@@ -4,6 +4,29 @@ import { getValue, safeSetValue } from '../storage';
 import type { Bet, BetStatus } from '../domain';
 import { DEFAULT_MARKETS, DEFAULT_PROFILE, type BacktestSystem, type RealOddsProfile } from './engine';
 import type { StudioFixture } from './data';
+import { STANDARD_CRITERIA, type CriteriaSet, type SubSample } from './prematch';
+
+export type Range = { min: number | null; max: number | null };
+/** Perfil del usuario: reúne las muestras de cuota real, PPG, estadísticas y rachas, los criterios y sus favoritos. */
+export type UserProfile = {
+  id: string;
+  name: string;
+  realId: string;
+  ppgSplit: boolean;
+  stats: SubSample;
+  streaks: SubSample;
+  criteriaId: string;
+  favLeagues: number[];
+  favMarkets: string[];
+  favStats: string[];
+  favStreaks: string[];
+  favBooks: string[];
+};
+export const DEFAULT_USER_PROFILE: UserProfile = {
+  id: 'principal', name: 'PRINCIPAL', realId: DEFAULT_PROFILE.id, ppgSplit: false,
+  stats: { sample: 'current_last', homeAs: 'both', awayAs: 'both' }, streaks: { sample: 'current_last', homeAs: 'both', awayAs: 'both' },
+  criteriaId: STANDARD_CRITERIA.id, favLeagues: [], favMarkets: ['ht_over05'], favStats: [], favStreaks: [], favBooks: [],
+};
 
 export type StatFilter = { id: string; marketId: string; side: 'avg' | 'home' | 'away'; min: number };
 export type CouponPreset = {
@@ -15,8 +38,14 @@ export type CouponPreset = {
   minValue: number | null;
   sort: SortKey;
   createdAt: string;
+  stats?: string[];
+  streaks?: string[];
+  book?: string;
+  hideNoOdds?: boolean;
+  ranges?: Record<string, Range>;
+  allCriteria?: boolean;
 };
-export type SortKey = 'time' | 'prob' | 'value' | 'league';
+export type SortKey = 'time' | 'prob' | 'value' | 'league' | 'ppg_home' | 'ppg_away' | 'fair' | 'book' | 'crit_avg' | 'crit_min';
 export type FavTeam = { id: number; name: string; logo: string | null; leagueId: number | null; season: number | null; league: string | null };
 export type StudioSettings = {
   markets: string[];
@@ -27,11 +56,15 @@ export type StudioSettings = {
   showValue: boolean;
   favoriteLeagues: number[];
   oddsAutoLoad: boolean;
+  userProfiles: UserProfile[];
+  activeUserId: string;
+  criteriaSets: CriteriaSet[];
 };
 
 export const DEFAULT_SETTINGS: StudioSettings = {
-  markets: DEFAULT_MARKETS, activeProfileId: DEFAULT_PROFILE.id, pageSize: 20, showPpg: true, showBook: true, showValue: true,
+  markets: DEFAULT_MARKETS, activeProfileId: DEFAULT_PROFILE.id, pageSize: 40, showPpg: true, showBook: true, showValue: true,
   favoriteLeagues: [], oddsAutoLoad: false,
+  userProfiles: [DEFAULT_USER_PROFILE], activeUserId: DEFAULT_USER_PROFILE.id, criteriaSets: [STANDARD_CRITERIA],
 };
 
 type StudioData = {
@@ -47,6 +80,8 @@ type StudioData = {
 
 type StudioApi = StudioData & {
   profile: RealOddsProfile;
+  user: UserProfile;
+  criteria: CriteriaSet | null;
   updateSettings: (patch: Partial<StudioSettings>) => void;
   saveProfiles: (profiles: RealOddsProfile[]) => void;
   savePresets: (presets: CouponPreset[]) => void;
@@ -105,8 +140,12 @@ export function StudioProvider({ children }: { children: ReactNode }) {
 
   const api = useMemo<StudioApi>(() => {
     const profile = data.profiles.find(p => p.id === data.settings.activeProfileId) ?? data.profiles[0] ?? DEFAULT_PROFILE;
+    const users = data.settings.userProfiles?.length ? data.settings.userProfiles : [DEFAULT_USER_PROFILE];
+    const user = users.find(u => u.id === data.settings.activeUserId) ?? users[0];
+    const sets = data.settings.criteriaSets?.length ? data.settings.criteriaSets : [STANDARD_CRITERIA];
+    const criteria = user.criteriaId === 'none' ? null : sets.find(c => c.id === user.criteriaId) ?? sets[0];
     return {
-      ...data, profile, toast, notify,
+      ...data, profile, user, criteria, toast, notify,
       updateSettings: patch => setData(d => {
         const settings = { ...d.settings, ...patch };
         void persist('settings', 'studio', settings);

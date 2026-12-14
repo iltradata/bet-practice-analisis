@@ -44,7 +44,7 @@ function parseHash(): Route {
   const raw = window.location.hash.replace(/^#\/?/, '');
   const [path, q = ''] = raw.split('?');
   const parts = path.split('/').filter(Boolean).map(decodeURIComponent);
-  return { page: parts[0] || 'dashboard', parts: parts.slice(1), query: new URLSearchParams(q) };
+  return { page: parts[0] || 'prepartido', parts: parts.slice(1), query: new URLSearchParams(q) };
 }
 export function useRoute(): Route {
   const [route, setRoute] = useState(parseHash);

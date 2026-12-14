@@ -107,6 +107,8 @@ export type RealOddsProfile = {
   homeAs: VenueSel;
   awayAs: VenueSel;
   minSample: number;
+  /** pooled: aciertos / partidos únicos de las dos muestras (un cruce directo cuenta una vez). mean: media de las dos frecuencias. */
+  method?: 'pooled' | 'mean';
 };
 
 export const SAMPLE_LABELS: Record<SampleMode, string> = {
@@ -115,7 +117,7 @@ export const SAMPLE_LABELS: Record<SampleMode, string> = {
 };
 export const VENUE_LABELS: Record<VenueSel, string> = { home: 'como local', away: 'como visitante', both: 'local y visitante' };
 
-export const DEFAULT_PROFILE: RealOddsProfile = { id: 'default', name: 'Predeterminado', sample: 'current', homeAs: 'home', awayAs: 'away', minSample: 3 };
+export const DEFAULT_PROFILE: RealOddsProfile = { id: 'default', name: 'Temp. actual + 1 · Ambos', sample: 'current_last', homeAs: 'both', awayAs: 'both', minSample: 3, method: 'pooled' };
 
 /** Temporadas que necesita un perfil, empezando por la del partido. */
 export function seasonsFor(mode: SampleMode, season: number): number[] {
@@ -183,6 +185,9 @@ export type MarketEstimate = {
   away: SideRate;
   prob: number | null;
   fair: number | null;
+  /** Partidos únicos y aciertos usados (método pooled); en "mean" es la suma de ambas muestras. */
+  n: number;
+  hits: number;
 };
 
 /** Probabilidad = media de la frecuencia del local (en su muestra) y la del visitante (en la suya). Cuota real = 1 / probabilidad. */
@@ -192,8 +197,17 @@ export function estimate(index: TeamIndex, fx: FixtureRef, profile: RealOddsProf
   const home = rateFor(homeSample, fx.homeId, 'home', market);
   const away = rateFor(awaySample, fx.awayId, 'away', market);
   const ok = home.rate != null && away.rate != null && home.n >= profile.minSample && away.n >= profile.minSample;
+  if (profile.method === 'pooled') {
+    const seen = new Map<number, boolean>();
+    for (const m of homeSample) { const r = market.test(orient(m, fx.homeId, 'home')); if (r != null && !seen.has(m.id)) seen.set(m.id, r); }
+    for (const m of awaySample) { const r = market.test(orient(m, fx.awayId, 'away')); if (r != null && !seen.has(m.id)) seen.set(m.id, r); }
+    const n = seen.size;
+    const hits = [...seen.values()].filter(Boolean).length;
+    const prob = ok && n ? hits / n : null;
+    return { market, home, away, prob, fair: prob && prob > 0 ? 1 / prob : null, n, hits };
+  }
   const prob = ok ? ((home.rate as number) + (away.rate as number)) / 2 : null;
-  return { market, home, away, prob, fair: prob && prob > 0 ? 1 / prob : null };
+  return { market, home, away, prob, fair: prob && prob > 0 ? 1 / prob : null, n: home.n + away.n, hits: home.hits + away.hits };
 }
 
 export function valuePct(bookOdd: number | null | undefined, prob: number | null): number | null {

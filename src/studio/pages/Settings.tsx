@@ -47,12 +47,12 @@ export function SettingsPage() {
         <div className="st-chips">{settings.markets.map(id => <span key={id} className="st-chip on">{MARKET_BY_ID.get(id)?.label}</span>)}</div>
         <button type="button" className="st-btn ghost sm" onClick={() => setPicker(p => !p)}>Elegir mercados</button>
         {picker && <MarketPicker selected={settings.markets} onChange={ids => updateSettings({ markets: ids })} onClose={() => setPicker(false)} />}
-        <h3 className="st-h3">Columnas de Prepartido</h3>
+        <h3 className="st-h3">Columnas de Pre partido</h3>
         <label className="st-check"><input type="checkbox" checked={settings.showPpg} onChange={e => updateSettings({ showPpg: e.target.checked })} /> PPG junto a cada equipo</label>
         <label className="st-check"><input type="checkbox" checked={settings.showBook} onChange={e => updateSettings({ showBook: e.target.checked })} /> Mejor cuota de las casas (si se cargó)</label>
         <label className="st-check"><input type="checkbox" checked={settings.showValue} onChange={e => updateSettings({ showValue: e.target.checked })} /> Valor %</label>
         <label className="st-field">Partidos por página
-          <select value={settings.pageSize} onChange={e => updateSettings({ pageSize: Number(e.target.value) })}>{[10, 20, 30, 50].map(n => <option key={n}>{n}</option>)}</select>
+          <select value={settings.pageSize} onChange={e => updateSettings({ pageSize: Number(e.target.value) })}>{[20, 40, 60, 100].map(n => <option key={n}>{n}</option>)}</select>
         </label>
         <p className="st-hint">Perfiles de Cuota Real: <button type="button" className="st-link" onClick={() => go('cuota-real')}>gestionar perfiles</button> · Ligas favoritas: {settings.favoriteLeagues.length} (márcalas en Prepartido → Ligas).</p>
       </section>

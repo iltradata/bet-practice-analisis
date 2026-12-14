@@ -8,14 +8,15 @@ Aplicación estática e independiente de análisis estadístico de fútbol con *
 
 | Módulo | Qué hace | Fuente |
 | --- | --- | --- |
-| **Dashboard** | Partidos por país del día (tira de banderas), totales, accesos rápidos, rachas del día (FT/HT/otros) y tendencias por mercado | Agenda del día + históricos de liga |
-| **Prepartido** | Lista completa por fecha; filtros por país, competición (con ligas favoritas) y texto; selección de hasta 8 mercados como columnas; probabilidad, cuota real, mejor cuota de casa y valor; filtros estadísticos; orden; presets; paginación; favoritos; registro en Mis partidos | Agenda, históricos, cuotas bajo demanda |
+| **Pre partido** (inicio) | Diseño de referencia Tano: barra de día (◀ fecha ▶ Hoy, Actualizar), chips Todos / ★ Favoritos / 🌍 Países (tira con banderas y buscador) / Por jugar / En juego / Terminados, ayuda «¿Qué partidos usa?», panel lateral (Ligas, Mercados hasta 10 con principal, Estadísticas 5, Rachas 3, Casa de apuestas, Ordenar, Perfil, Presets, «Añadir filtros» por rangos). Tabla: tarjeta del partido con PPG, por mercado cuota real (n) + casa + valor %, estadísticas L/V/Ø, rachas (actual y máx.), criterios «Escáner» y «solo liga» con 7 puntos; ventanas Partidos (equipo/enfrentamientos, últimos N, ✓/✗, ● usado) y Muestra (partidos únicos → cuota real). Solo se calculan las ligas elegidas (países, ligas o favoritas del perfil) o los visibles a pedido | Agenda, históricos, cuotas y Escáner bajo demanda |
+| **Panel** | Partidos por país del día, totales, accesos rápidos, rachas del día (FT/HT/otros) y tendencias por mercado | Agenda del día + históricos de liga |
+| **Perfil** | Mis perfiles (crear, activar, renombrar, borrar) con perfil de cuota real (tabla + crear/editar, cálculo por partidos únicos o media), PPG (ambos o local/visitante), estadísticas, rachas, criterios (Ninguno / Escáner estándar 7/7, editar activos y mínimos, duplicar) y favoritos (ligas, mercados 10, estadísticas 5, rachas 3, casas) | Local + lista de ligas |
 | **Explorador · partido** | Mercados (≈36) con muestra local/visitante, forma y PPG, H2H (hasta 10, temporada actual y 3 anteriores, ampliable), rachas vigentes, distribución de marcadores, evolución, estadísticas HT y comparador de cuotas por casa | Históricos, `odds`, `stats` |
 | **Explorador · liga** | Frecuencias de mercados, clasificación calculada, promedios y distribución de goles por temporada | Históricos de liga |
 | **Cuota Real** | Perfiles: muestra (últimos 5/8/10/15, temporada actual, +1 o +2 anteriores), local como local/visitante/ambos, visitante igual, muestra mínima; crear, modificar, duplicar, eliminar, activar; vista previa con un partido real | Históricos de liga |
-| **En vivo** | Partidos en juego, minuto, marcador y HT; filtros (0-0, empate, diferencia de 1, minuto, competición, favoritos); actualización manual o automática cada 60 s (máx. 15 min); probabilidad prepartido de referencia; estadísticas HT bajo demanda | Agenda (caché 60 s) |
+| **En vivo** | «0-0 en el 1er tiempo»: ventana de minutos, umbral (probabilidad prepartido de gol 1T y criterios, cualquiera/todas), consultas (cada N s, mínimo 60, apagado automático, sonido), ligas (todas, favoritas del perfil, elegidas); actualización manual o automática | Agenda (caché 60 s) + históricos |
 | **Backtesting** | Constructor de sistemas (ligas, temporadas, mercado, perfil, filtros de probabilidad, frecuencias, rachas, PPG, equipos excluidos, importe y cuota de liquidación); informe (yield, unidades, acierto, muestra, cuota de equilibrio, drawdown, rachas), resultados por liga y temporada, curva y selecciones; guardar, cargar, editar, duplicar y eliminar | Históricos de liga |
-| **Favoritos** | Partidos (instantánea actualizable) y equipos (forma y PPG) | Local + históricos |
+| **Favoritos** | Próximos / Historial / Equipos. Al marcar ☆ se guarda el mercado principal, la cuota de la casa cargada y el perfil (estrategia). Historial: períodos, tarjetas por estrategia, bank y unidad, KPI (acierto, yield, unidades, cuota media, beneficio, saldo, sin cuota), curva de beneficio, rendimiento, tabla con filtros y por estrategia. Sin cuota guardada no suma ni resta | Local + agenda para resultados |
 | **Mis partidos** | Registro de práctica con mercado, casa, cuota e importe; liquidación manual; rendimiento por mercado | Local |
 | **Configuración** | Columnas/mercados, PPG, mejor cuota, valor, tamaño de página, respaldo JSON completo | Local |
 
@@ -24,7 +25,9 @@ La versión anterior (datos de demostración sintéticos) sigue disponible en `#
 ## Fórmulas
 
 - Muestra de un equipo: partidos **finalizados** (FT/AET/PEN) de la misma competición, **anteriores** al partido analizado (sin mirar el futuro), según el perfil (temporadas, últimos N, localía).
-- Frecuencia por equipo = aciertos / partidos de su muestra. **Probabilidad** = media de la frecuencia del local y la del visitante; si alguno no llega a la muestra mínima, no hay estimación (se muestra «—» con los tamaños).
+- Frecuencia por equipo = aciertos / partidos de su muestra. **Probabilidad**: con el cálculo «partidos únicos» (predeterminado) = aciertos / partidos de la unión de ambas muestras, contando una vez los enfrentamientos directos; con «media» = media de la frecuencia del local y la del visitante. Si alguno no llega a la muestra mínima, no hay estimación.
+- **Criterios solo liga**: los 7 tramos del Escáner (local últ. 20, local en casa últ. 10, local últ. 6, ídem visitante, H2H últ. 10) sobre el mercado principal con los partidos de la liga ya descargados; no cumple/cumple/sin datos. **Criterios Escáner**: el análisis completo del Escáner (Más de 0,5 HT) pedido al backend.
+- Estadísticas disponibles: goles totales, a favor, en contra, 1T y 2T por equipo. Corners, tiros y tarjetas no se guardan en el backend y quedan deshabilitados.
 - **Cuota real** = 1 / probabilidad. **Valor** = cuota de la casa × probabilidad − 1.
 - Los mercados de descanso usan solo partidos con marcador HT; un partido sin HT no cuenta como fallo ni como acierto.
 - PPG = (3 × victorias + empates) / partidos.

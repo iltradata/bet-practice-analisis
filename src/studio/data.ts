@@ -4,7 +4,7 @@
 // y una cola con concurrencia limitada.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getValue, setValue } from '../storage';
-import { REAL_API_BASE, REAL_TIMEZONE, RealApiError, realApi, type RealFixture, type RealOdds, type RealFixtureStats } from '../realApi';
+import { REAL_API_BASE, REAL_TIMEZONE, RealApiError, realApi, type RealAnalysis, type RealFixture, type RealOdds, type RealFixtureStats } from '../realApi';
 import type { HistMatch } from './engine';
 
 export type StudioFixture = RealFixture & {
@@ -13,6 +13,8 @@ export type StudioFixture = RealFixture & {
   league_logo?: string | null;
   country_flag?: string | null;
   halftime?: { home: number | null; away: number | null } | null;
+  /** Instantánea guardada al marcar favorito: mercado principal, cuota de la casa (si estaba cargada) y perfil. */
+  pick?: { marketId: string; odd: number | null; bookmaker: string | null; strategy: string; savedAt: string };
 };
 
 type RawHistory = {
@@ -284,4 +286,19 @@ export { REAL_TIMEZONE };
 
 export function seasonOf(fx: StudioFixture): number | null {
   return fx.league_season ?? null;
+}
+
+// ---------- análisis del Escáner (7 criterios, bajo demanda) ----------
+const scannerMemory = new Map<number, RealAnalysis>();
+export async function loadScanner(fixtureId: number): Promise<RealAnalysis> {
+  const mem = scannerMemory.get(fixtureId);
+  if (mem) return mem;
+  return dedupe(`scan:${fixtureId}`, async () => {
+    const data = await queued(() => realApi.analysis(fixtureId));
+    scannerMemory.set(fixtureId, data);
+    return data;
+  });
+}
+export function cachedScanner(fixtureId: number): RealAnalysis | null {
+  return scannerMemory.get(fixtureId) ?? null;
 }
