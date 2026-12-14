@@ -61,7 +61,15 @@ Limitaciones del proveedor: sin cuotas históricas (backtesting con cuota fija d
 | Verificación | ✅ 48 pruebas + tsc + build; prueba local con datos reales (128 partidos, cuotas reales, Escáner, filtros) a 1366×800 y 375×812 |
 | No replicado | Favoritos VIP (segunda lista), estadísticas de corners/tiros/tarjetas, umbrales de xG/tiros en vivo, vista móvil de la referencia (no se pudo observar) |
 
-## Cómo continuar
+## Escáner integrado y motor de rachas (2026-12-14)
+
+| Bloque | Estado |
+| --- | --- |
+| Causa de diferencias de rachas | (1) el visitante se orientaba desde el rival en rachas de resultado/valla; (2) el índice mezclaba todas las ligas cargadas (liga + copa); (3) «racha actual» del Panel se cortaba con un HT ausente. Corregido; Espanyol–Celta (La Liga, 14/12/26) coincide con la referencia: 1 (máx 10) / 3 (máx 9), 0 (máx 6) / 0 (máx 5), solo liga 49 %, cuota real 1,63 (104) |
+| Escáner | 53 % (motor original; 55/40/33/55/50/67/70). La referencia muestra 56 % con su propio cálculo; no se ajustó |
+| Pruebas | Backend 227 · BET PRACTICE 63 + tsc + build · Escáner build |
+
+## Cómo continuar## Cómo continuar
 
 - Backend: `cd backend; .\.venv\Scripts\python.exe -m unittest discover -v`
 - Bet Practice: `npm test; npm run build; npx vite preview --port 4173` (4173 está permitido por CORS).

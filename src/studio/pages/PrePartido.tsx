@@ -1,17 +1,19 @@
 // Pre partido: partidos del día con cuota real, cuota de la casa, valor, estadísticas, rachas y criterios.
 // Los números salen de los históricos reales de cada liga (backend propio → API-Football con control de cuota).
 // Para no gastar consultas, solo se calculan las ligas elegidas (países, ligas o favoritas del perfil).
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useState, type ReactNode } from 'react';
 import { statusKind, type RealAnalysis, type RealOdds } from '../../realApi';
 import { cachedOdds, cachedScanner, loadOdds, loadScanner, useFixtures, useHistories, type StudioFixture } from '../data';
 import {
-  MARKETS, MARKET_BY_ID, MARKET_GROUPS, SAMPLE_LABELS, bookOddsFor, buildTeamIndex, estimate, orient, ppg, seasonsFor, teamSample, valuePct,
+  MARKETS, MARKET_BY_ID, MARKET_GROUPS, SAMPLE_LABELS, bookOddsFor, buildLeagueIndexes, estimate, leagueIndex, orient, ppg, seasonsFor, teamSample, valuePct,
   type HistMatch, type MarketEstimate, type SampleMode, type TeamIndex,
 } from '../engine';
 import {
   CRITERIA, DEFAULT_STATS, STATS, STAT_BY_ID, STREAK_BY_ID, STREAK_KINDS, criteriaFor, defaultStreaks, marketOrDefault, ppgLevel, statFor, statLevel, streakFor,
   type CriteriaResult, type StatValue, type StreakValue,
+  STANDARD_CRITERIA, competitionSeasons,
 } from '../prematch';
+import { ScannerPanel, competitionLabel, panelReducer, scannerStatus } from './ScannerPanel';
 import { uid, useStudio, type Range, type SortKey } from '../store';
 import { BetDialog } from './shared';
 import { OTHER_STATUS, dateKey, go, hour, odd, shiftDate, shortDate, type Route } from '../ui';
@@ -75,6 +77,8 @@ export function PrePartido({ route }: { route: Route }) {
   const [scan, setScan] = useState<Map<number, RealAnalysis | 'error'>>(new Map());
   const [busy, setBusy] = useState<'' | 'odds' | 'scan'>('');
   const [modal, setModal] = useState<{ kind: 'matches' | 'sample'; fx: StudioFixture } | null>(null);
+  const [panel, dispatchPanel] = useReducer(panelReducer, { open: false, fixtureId: null });
+  const critSet = criteria ?? STANDARD_CRITERIA;
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [betFor, setBetFor] = useState<StudioFixture | null>(null);
   const [sideOpen, setSideOpen] = useState(false);
@@ -152,7 +156,9 @@ export function PrePartido({ route }: { route: Route }) {
     return out;
   }, [scope, loadMode]);
   const hist = useHistories(keys);
-  const index: TeamIndex = useMemo(() => buildTeamIndex(hist.matches), [hist.matches]);
+  // Un índice por competición: liga y copa (u otros torneos del país) nunca se mezclan.
+  const indexes = useMemo(() => buildLeagueIndexes(hist.matches), [hist.matches]);
+  const indexFor = useCallback((f: StudioFixture): TeamIndex => leagueIndex(indexes, f.league_id), [indexes]);
 
   useEffect(() => {
     const next = new Map<number, RealOdds>();
@@ -177,6 +183,7 @@ export function PrePartido({ route }: { route: Route }) {
       if (!(st.every(s => s === 'ready' || s === 'error') && st.some(s => s === 'ready'))) continue;
       const t = Date.parse(f.date);
       const ref = { homeId: h, awayId: a, t, season };
+      const index = indexFor(f);
       row.ready = true;
       for (const id of markets) { const m = MARKET_BY_ID.get(id); if (m) row.est.set(id, estimate(index, ref, profile, m)); }
       row.ppgH = ppg(teamSample(index, h, user.ppgSplit ? 'home' : 'both', 'current', t, season), h);
@@ -189,10 +196,10 @@ export function PrePartido({ route }: { route: Route }) {
           away: streakFor(index, a, 'away', user.streaks.awayAs, user.streaks.sample, t, season, k),
         });
       }
-      if (criteria) row.crit = criteriaFor(index, h, a, t, marketOrDefault(main), criteria);
+      row.crit = criteriaFor(index, h, a, t, marketOrDefault(main), critSet, competitionSeasons(season));
     }
     return out;
-  }, [base, scope, hist.status, index, markets, profile, user, shownStats, shownStreaks, criteria, main]);
+  }, [base, scope, hist.status, indexFor, markets, profile, user, shownStats, shownStreaks, critSet, main]);
 
   const bestFor = useCallback((fid: number, marketId: string) => {
     const m = MARKET_BY_ID.get(marketId);
@@ -200,7 +207,7 @@ export function PrePartido({ route }: { route: Route }) {
     if (book === 'best') return list[0] ?? null;
     return list.find(b => b.bookmaker === book) ?? null;
   }, [odds, book]);
-  const scannerAvg = (fid: number) => { const a = scan.get(fid); return a && a !== 'error' && a.descriptive_average != null ? a.descriptive_average / 100 : null; };
+  const scannerOf = (fid: number) => { const a = scan.get(fid); return a === 'error' ? 'error' as const : a ?? null; };
 
   // ---------- filtros de rango y orden ----------
   const activeRanges = Object.entries(ranges).filter(([, r]) => r.min != null || r.max != null);
@@ -316,8 +323,8 @@ export function PrePartido({ route }: { route: Route }) {
   }
 
   // ---------- columnas ----------
-  const cols = `var(--card-w, 260px) repeat(${markets.length}, 150px) repeat(${shownStats.length}, 64px) repeat(${shownStreaks.length}, 104px) ${criteria ? '128px' : ''} 70px`;
-  const minW = 260 + markets.length * 160 + shownStats.length * 74 + shownStreaks.length * 114 + (criteria ? 138 : 0) + 80;
+  const cols = `var(--card-w, 260px) repeat(${markets.length}, 150px) repeat(${shownStats.length}, 64px) repeat(${shownStreaks.length}, 104px) 168px 70px`;
+  const minW = 260 + markets.length * 160 + shownStats.length * 74 + shownStreaks.length * 114 + 178 + 80;
 
   const sidebar = (
     <aside className={`bp-side ${sideOpen ? '' : 'collapsed'}`}>
@@ -433,9 +440,9 @@ export function PrePartido({ route }: { route: Route }) {
             </div>
           )}
           <div className="bp-toolbar">
-            <span>{criteria ? `Criterios calculados con los partidos de cada liga (${criteria.name}).` : 'Sin criterios en este perfil.'}</span>
-            <button type="button" className="bp-pill sm" disabled={busy !== '' || !scanTodo.length || main !== 'ht_over05'} onClick={() => void analyzeScanner()}
-              title={main !== 'ht_over05' ? 'El Escáner analiza el mercado Más de 0,5 goles al descanso: ponelo como mercado principal.' : 'Analiza con el método completo del Escáner (consulta al backend; hasta 25 por vez).'}>
+            <span>Escáner: motor original, todas las competiciones (Más de 0,5 HT). Solo competición: {critSet.name}, mercado {marketOrDefault(main).short}, temporada actual y anterior.</span>
+            <button type="button" className="bp-pill sm" disabled={busy !== '' || !scanTodo.length} onClick={() => void analyzeScanner()}
+              title="Pide el análisis del Escáner (Más de 0,5 goles al descanso, siete frecuencias) para los partidos visibles; hasta 25 por vez. Lo ya calculado se reutiliza.">
               {busy === 'scan' ? 'Analizando…' : `Analizar como el Escáner (${Math.min(scanTodo.length, 25)})`}
             </button>
             <button type="button" className="bp-pill sm" disabled={busy !== ''} onClick={() => void loadVisibleOdds()} title="Una consulta por partido (con caché del backend).">
@@ -449,14 +456,14 @@ export function PrePartido({ route }: { route: Route }) {
                 {markets.map(id => <span key={id} className="mk" title={MARKET_BY_ID.get(id)?.label}>{MARKET_BY_ID.get(id)?.label ?? id}</span>)}
                 {shownStats.map(id => <span key={id} className="c">{STAT_BY_ID.get(id)?.short}</span>)}
                 {shownStreaks.map(id => <span key={id} className="c">{STREAK_BY_ID.get(id)?.label}</span>)}
-                {criteria && <span className="c">Criterios</span>}
+                <span className="c">Escáner · Competición</span>
                 <span />
               </div>
               {fx.loading && !fx.items.length && <p className="bp-muted" style={{ padding: 16 }}>Cargando partidos del día…</p>}
               {!fx.loading && !list.length && <p className="bp-muted" style={{ padding: 16 }}>No hay partidos con estos filtros.</p>}
               {visible.map(r => (
-                <MatchRow key={r.fx.id} r={r} cols={cols} markets={markets} stats={shownStats} streaks={shownStreaks} showCrit={!!criteria}
-                  fav={favIds.has(r.fx.id)} onFav={() => { const b = bestFor(r.fx.id, main); toggleFavFixture({ ...r.fx, pick: { marketId: main, odd: b?.odd ?? null, bookmaker: b?.bookmaker ?? null, strategy: user.name, savedAt: new Date().toISOString() } }); }} best={bestFor} scanner={scannerAvg(r.fx.id)}
+                <MatchRow key={r.fx.id} r={r} cols={cols} markets={markets} stats={shownStats} streaks={shownStreaks}
+                  fav={favIds.has(r.fx.id)} onFav={() => { const b = bestFor(r.fx.id, main); toggleFavFixture({ ...r.fx, pick: { marketId: main, odd: b?.odd ?? null, bookmaker: b?.bookmaker ?? null, strategy: user.name, savedAt: new Date().toISOString() } }); }} best={bestFor} scanner={scannerOf(r.fx.id)} onScanner={() => dispatchPanel({ type: 'open', fixtureId: r.fx.id })}
                   inScope={scope.some(s => s.id === r.fx.id)} pending={hist.pending > 0}
                   onMatches={() => setModal({ kind: 'matches', fx: r.fx })} onSample={() => setModal({ kind: 'sample', fx: r.fx })}
                   onOpen={() => go(`explorar/partido/${date}/${r.fx.id}`)} onBet={() => setBetFor(r.fx)}
@@ -467,10 +474,23 @@ export function PrePartido({ route }: { route: Route }) {
           {list.length > limit && <div className="bp-more"><button type="button" className="bp-pill" onClick={() => setLimit(l => l + STEP)}>Mostrar {Math.min(STEP, list.length - limit)} más ({list.length - limit} restantes)</button></div>}
         </section>
       </div>
-      {modal?.kind === 'matches' && <MatchesModal fx={modal.fx} index={index} markets={markets} onClose={() => setModal(null)} profileSample={profile} />}
-      {modal?.kind === 'sample' && <SampleModal fx={modal.fx} index={index} markets={markets} onClose={() => setModal(null)} />}
+      {panel.open && (() => {
+        const pf = base.find(f => f.id === panel.fixtureId) ?? fx.items.find(f => f.id === panel.fixtureId);
+        if (!pf) return null;
+        const prow = rows.get(pf.id);
+        const season = pf.league_season ?? 0;
+        return (
+          <BpModal title={`Escáner · ${pf.home_team.name} vs ${pf.away_team.name}`} onClose={() => dispatchPanel({ type: 'close' })} wide>
+            <ScannerPanel fx={pf} onLoaded={a => setScan(prev => new Map(prev).set(pf.id, a))}
+              competition={{ name: pf.competition, seasons: competitionSeasons(season), market: marketOrDefault(main), result: prow?.crit ?? null,
+                index: indexFor(pf), t: Date.parse(pf.date), homeId: pf.home_team.id ?? -1, awayId: pf.away_team.id ?? -1 }} />
+          </BpModal>
+        );
+      })()}
+      {modal?.kind === 'matches' && <MatchesModal fx={modal.fx} index={indexFor(modal.fx)} markets={markets} onClose={() => setModal(null)} profileSample={profile} />}
+      {modal?.kind === 'sample' && <SampleModal fx={modal.fx} index={indexFor(modal.fx)} markets={markets} onClose={() => setModal(null)} />}
       {filtersOpen && (
-        <FiltersModal markets={markets} stats={shownStats} streaks={shownStreaks} ranges={ranges} allCriteria={allCriteria} hasCriteria={!!criteria}
+        <FiltersModal markets={markets} stats={shownStats} streaks={shownStreaks} ranges={ranges} allCriteria={allCriteria} hasCriteria
           onApply={(r, all) => { setRanges(r); setAllCriteria(all); setFiltersOpen(false); if (!chosen && !calcVisible && Object.keys(r).length) setCalcVisible(true); }}
           onClose={() => setFiltersOpen(false)} />
       )}
@@ -505,7 +525,8 @@ function Help() {
           <tr><th>PPG</th><td>Puntos por partido en la temporada actual de la liga (ambas condiciones o local/visitante según el perfil).</td></tr>
           <tr><th>Estadísticas y rachas</th><td>Muestra del perfil de estadísticas o de rachas. La racha es la actual; entre paréntesis, la máxima de la muestra.</td></tr>
           <tr><th>Criterios · solo liga</th><td>Siete tramos como el Escáner (local últ. 20, local en casa últ. 10, local últ. 6, lo mismo del visitante y H2H últ. 10) pero solo con partidos de esa liga ya descargados (sin consultas extra).</td></tr>
-          <tr><th>Criterios · Escáner</th><td>Con «Analizar como el Escáner» se usa el método completo del Escáner (todas las competiciones y H2H 10) para Más de 0,5 goles al descanso.</td></tr>
+          <tr><th>Escáner · todas las competiciones</th><td>Resultado del motor original del Escáner (Más de 0,5 goles al descanso): siete frecuencias equiponderadas, todas las competiciones oficiales sin amistosos, H2H de los últimos 10 válidos. Tocá ESCÁNER en la fila para abrir sus tarjetas.</td></tr>
+          <tr><th>Solo competición</th><td>Los mismos siete tramos pero solo con partidos de la competición exacta del encuentro (league.id) en la temporada actual y la anterior. Liga y copa nunca se mezclan.</td></tr>
         </tbody>
       </table>
       <p>Solo partidos terminados antes del que se analiza. Si falta el marcador al descanso, ese partido no cuenta. Un equipo ascendido tiene menos partidos en la muestra.</p>
@@ -604,9 +625,10 @@ export function SearchList({ items, selected, onToggle }: { items: { id: string;
   );
 }
 
-function MatchRow({ r, cols, markets, stats, streaks, showCrit, fav, onFav, best, scanner, inScope, pending, onMatches, onSample, onOpen, onBet, show }: {
-  show: { ppg: boolean; book: boolean; value: boolean }; r: Row; cols: string; markets: string[]; stats: string[]; streaks: string[]; showCrit: boolean; fav: boolean; onFav: () => void;
-  best: (fid: number, marketId: string) => { bookmaker: string; odd: number } | null; scanner: number | null; inScope: boolean; pending: boolean;
+function MatchRow({ r, cols, markets, stats, streaks, fav, onFav, best, scanner, onScanner, inScope, pending, onMatches, onSample, onOpen, onBet, show }: {
+  show: { ppg: boolean; book: boolean; value: boolean }; r: Row; cols: string; markets: string[]; stats: string[]; streaks: string[]; fav: boolean; onFav: () => void;
+  scanner: RealAnalysis | 'error' | null; onScanner: () => void;
+  best: (fid: number, marketId: string) => { bookmaker: string; odd: number } | null; inScope: boolean; pending: boolean;
   onMatches: () => void; onSample: () => void; onOpen: () => void; onBet: () => void;
 }) {
   const f = r.fx;
@@ -657,17 +679,29 @@ function MatchRow({ r, cols, markets, stats, streaks, showCrit, fav, onFav, best
         const cell = (v: StreakValue) => <><b className={v.n === 0 ? '' : v.current === 0 ? 'zero' : v.current >= 3 || v.current === v.max ? 'hot' : ''}>{v.n ? v.current : '—'}</b> <em>(máx {v.max})</em></>;
         return <div key={id} className="bp-stk"><span>L</span><span>{cell(s.home)}</span><span>V</span><span>{cell(s.away)}</span></div>;
       })}
-      {showCrit && (
+      {(() => {
+        const sa = scanner === 'error' ? null : scanner;
+        const st = scanner === 'error' ? { cls: 'err', label: 'Error al consultar' } : scannerStatus(sa);
+        const pct = sa?.descriptive_average == null ? null : sa.descriptive_average / 100;
+        return (
         <div className="bp-crit">
-          <span><b className={`pct ${pctClass(scanner)}`}>{scanner == null ? '—' : `${Math.round(scanner * 100)}%`}</b> <span className="lab">Escáner</span></span>
-          <span><b className={`pct ${pctClass(r.crit?.avg ?? null)}`}>{r.crit?.avg == null ? '—' : `${Math.round(r.crit.avg * 100)}%`}</b> solo liga</span>
+          <button type="button" className="bp-scan-btn" onClick={onScanner} title={`Abrir las tarjetas del Escáner · ${st.label}`}>
+            <b className={`pct ${pctClass(pct)}`}>{pct == null ? '—' : `${Math.round(pct * 100)}%`}</b>
+            <span className="lab">ESCÁNER <i className={`bp-avail-dot ${st.cls}`} /></span>
+            <small>Todas las competiciones</small>
+          </button>
+          <span className="bp-comp" title={`Solo partidos de ${f.competition}, temporadas ${(f.league_season ?? 0)} y ${(f.league_season ?? 0) - 1}`}>
+            <b className={`pct ${pctClass(r.crit?.avg ?? null)}`}>{r.crit?.avg == null ? '—' : `${Math.round(r.crit.avg * 100)}%`}</b>
+            <small>{competitionLabel(f.competition)}</small>
+          </span>
           {r.crit && (
             <span className="dots" title={r.crit.items.map(c => `${c.label}: ${c.rate == null ? 'sin datos' : `${c.hits}/${c.n}`}`).join('\n')}>
               {r.crit.items.map(c => <i key={c.key} className={c.pass == null ? 'u' : c.pass ? 'p' : 'f'}>{c.pass == null ? '◌' : c.pass ? '●' : '○'}</i>)}
             </span>
           )}
         </div>
-      )}
+        );
+      })()}
       <div className="bp-act">
         <button type="button" className="bp-pill" onClick={onMatches} disabled={!r.ready} aria-label="Partidos jugados de cada equipo">Partidos</button>
         <button type="button" className="bp-pill" onClick={onSample} disabled={!r.ready} aria-label="Partidos usados en la cuota real">Muestra</button>

@@ -146,6 +146,20 @@ export function buildTeamIndex(matches: HistMatch[]): TeamIndex {
   return index;
 }
 
+/** Un índice por competición (league.id): nunca se mezclan liga y copa ni torneos del mismo país. */
+export function buildLeagueIndexes(matches: HistMatch[]): Map<number, TeamIndex> {
+  const groups = new Map<number, HistMatch[]>();
+  for (const m of matches) {
+    const g = groups.get(m.leagueId);
+    if (g) g.push(m); else groups.set(m.leagueId, [m]);
+  }
+  return new Map([...groups].map(([id, list]) => [id, buildTeamIndex(list)]));
+}
+const EMPTY_INDEX: TeamIndex = new Map();
+export function leagueIndex(indexes: Map<number, TeamIndex>, leagueId: number | null | undefined): TeamIndex {
+  return (leagueId != null && indexes.get(leagueId)) || EMPTY_INDEX;
+}
+
 /** Partidos del equipo anteriores a `before` (sin mirar el futuro), según localía y perfil. Más reciente primero. */
 export function teamSample(index: TeamIndex, teamId: number, venue: VenueSel, mode: SampleMode, before: number, season: number): HistMatch[] {
   const list = index.get(teamId) ?? [];
@@ -239,7 +253,7 @@ export function currentStreak(index: TeamIndex, teamId: number, market: MarketDe
   for (let i = list.length - 1; i >= 0; i--) {
     if (list[i].t >= before) continue;
     const r = market.test(orient(list[i], teamId, 'home'));
-    if (r == null) break;
+    if (r == null) continue; // sin resultado válido (p. ej. sin HT): se excluye, no corta la racha
     if (!r) break;
     count++;
   }

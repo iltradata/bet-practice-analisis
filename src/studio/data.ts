@@ -278,8 +278,15 @@ export function cachedOdds(fixtureId: number): RealOdds | null {
   return oddsMemory.get(fixtureId)?.data ?? null;
 }
 
+const statsMemory = new Map<number, RealFixtureStats>();
 export async function loadStats(fixtureId: number): Promise<RealFixtureStats> {
-  return dedupe(`stats:${fixtureId}`, () => queued(() => realApi.stats(fixtureId)));
+  const mem = statsMemory.get(fixtureId);
+  if (mem) return mem;
+  return dedupe(`stats:${fixtureId}`, async () => {
+    const data = await queued(() => realApi.stats(fixtureId));
+    if (!data.teams.some(t => t.availability_status === 'pending')) statsMemory.set(fixtureId, data);
+    return data;
+  });
 }
 
 export { REAL_TIMEZONE };

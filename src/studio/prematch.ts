@@ -98,17 +98,27 @@ export function defaultStreaks(mainMarket: string | undefined): string[] {
 }
 
 export type StreakValue = { current: number; max: number; n: number };
-export function streakFor(index: TeamIndex, teamId: number, role: 'home' | 'away', venue: VenueSel, sample: SampleMode, t: number, season: number, kind: StreakKind): StreakValue {
-  const list = teamSample(index, teamId, venue, sample, t, season).slice().reverse(); // antiguo → reciente
+/**
+ * Racha de un equipo, siempre desde su propio punto de vista (sus goles = h, los del rival = a),
+ * sea local o visitante en el partido analizado. Orden cronológico explícito (no depende del orden de la API).
+ * Partido sin resultado válido para la racha (p. ej. sin HT): se excluye, no corta ni suma.
+ * Actual = aciertos consecutivos desde el partido válido más reciente; máxima = la mayor secuencia de la muestra.
+ */
+export function streakOf(matches: HistMatch[], teamId: number, kind: StreakKind): StreakValue {
+  const seen = new Set<number>();
+  const list = matches.filter(m => (seen.has(m.id) ? false : (seen.add(m.id), true))).sort((x, y) => x.t - y.t || x.id - y.id);
   let run = 0; let max = 0; let n = 0;
   for (const m of list) {
-    const r = kind.test(orient(m, teamId, role));
+    const r = kind.test(orient(m, teamId, 'home'));
     if (r == null) continue;
     n++;
     run = r ? run + 1 : 0;
     if (run > max) max = run;
   }
   return { current: run, max, n };
+}
+export function streakFor(index: TeamIndex, teamId: number, _role: 'home' | 'away', venue: VenueSel, sample: SampleMode, t: number, season: number, kind: StreakKind): StreakValue {
+  return streakOf(teamSample(index, teamId, venue, sample, t, season), teamId, kind);
 }
 
 // ---------- criterios (método del Escáner, solo con partidos de la liga) ----------
@@ -128,12 +138,18 @@ export const STANDARD_CRITERIA: CriteriaSet = { id: 'standard', name: 'Escáner 
 export type CriterionResult = { key: string; label: string; n: number; hits: number; size: number; rate: number | null; pass: boolean | null; matches: HistMatch[] };
 export type CriteriaResult = { items: CriterionResult[]; avg: number | null; min: number | null; allPass: boolean };
 
-function lastN(index: TeamIndex, teamId: number, venue: VenueSel, before: number, size: number): HistMatch[] {
+/** Temporadas de «solo competición»: la del partido y la inmediatamente anterior. */
+export function competitionSeasons(season: number): number[] {
+  return [season, season - 1];
+}
+
+function lastN(index: TeamIndex, teamId: number, venue: VenueSel, before: number, size: number, seasons: Set<number> | null): HistMatch[] {
   const list = index.get(teamId) ?? [];
   const out: HistMatch[] = [];
   for (let i = list.length - 1; i >= 0 && out.length < size; i--) {
     const m = list[i];
     if (m.t >= before) continue;
+    if (seasons && !seasons.has(m.season)) continue;
     if (venue === 'home' && m.home.id !== teamId) continue;
     if (venue === 'away' && m.away.id !== teamId) continue;
     out.push(m);
@@ -141,7 +157,13 @@ function lastN(index: TeamIndex, teamId: number, venue: VenueSel, before: number
   return out;
 }
 
-export function criteriaFor(index: TeamIndex, homeId: number, awayId: number, t: number, market: MarketDef, set: CriteriaSet): CriteriaResult {
+/**
+ * Criterios «solo competición»: los 7 tramos del Escáner con partidos de UNA competición (el índice debe ser
+ * el de esa league.id) y, si se indican, solo de esas temporadas. Un partido sin resultado válido para el
+ * mercado no cuenta (se busca uno más antiguo, como el Escáner con el HT).
+ */
+export function criteriaFor(index: TeamIndex, homeId: number, awayId: number, t: number, market: MarketDef, set: CriteriaSet, seasons?: number[]): CriteriaResult {
+  const allowed = seasons ? new Set(seasons) : null;
   const items: CriterionResult[] = [];
   CRITERIA.forEach((c, i) => {
     if (!set.active[i]) return;
@@ -149,15 +171,16 @@ export function criteriaFor(index: TeamIndex, homeId: number, awayId: number, t:
     let teamId = homeId;
     let role: 'home' | 'away' = 'home';
     if (c.team === 'h2h') {
-      pool = (index.get(homeId) ?? []).filter(m => m.t < t && (m.home.id === awayId || m.away.id === awayId)).slice(-c.size).reverse();
+      pool = (index.get(homeId) ?? []).filter(m => m.t < t && (m.home.id === awayId || m.away.id === awayId) && (!allowed || allowed.has(m.season))).reverse();
     } else {
       teamId = c.team === 'home' ? homeId : awayId;
       role = c.team;
-      pool = lastN(index, teamId, c.venue, t, c.size);
+      pool = lastN(index, teamId, c.venue, t, Infinity, allowed);
     }
     let n = 0; let hits = 0;
     const used: HistMatch[] = [];
     for (const m of pool) {
+      if (n >= c.size) break;
       const r = market.test(orient(m, teamId, role));
       if (r == null) continue;
       n++; used.push(m);
@@ -184,4 +207,41 @@ export function marketOrDefault(id: string | undefined): MarketDef {
 export function ppgLevel(v: number | null): 'lo' | 'mid' | 'hi' | '' {
   if (v == null) return '';
   return v < 1.3 ? 'lo' : v < 2 ? 'mid' : 'hi';
+}
+
+// ---------- auditoría interna (depuración) ----------
+export type AuditRow = {
+  fixtureId: number; date: string; teamId: number; team: string | null; opponent: string | null; leagueId: number; season: number;
+  venue: 'home' | 'away'; ht: string; hit: boolean | null; included: boolean; reason: string | null; criteria: string[];
+};
+/** Partidos de un equipo en la competición, con su inclusión en los criterios «solo competición» y el motivo de exclusión. */
+export function competitionAudit(index: TeamIndex, teamId: number, t: number, market: MarketDef, result: CriteriaResult | null, seasons: number[]): AuditRow[] {
+  const allowed = new Set(seasons);
+  const usedBy = new Map<number, string[]>();
+  for (const c of result?.items ?? []) for (const m of c.matches) usedBy.set(m.id, [...(usedBy.get(m.id) ?? []), c.key]);
+  return (index.get(teamId) ?? []).slice().sort((x, y) => y.t - x.t).map(m => {
+    const isHome = m.home.id === teamId;
+    const r = market.test(orient(m, teamId, 'home'));
+    const crit = usedBy.get(m.id) ?? [];
+    const reason = m.t >= t ? 'not_before_kickoff' : !allowed.has(m.season) ? 'season_out_of_range' : r == null ? 'missing_result_for_market' : crit.length ? null : 'outside_requested_sample';
+    return {
+      fixtureId: m.id, date: m.date, teamId, team: isHome ? m.home.name : m.away.name, opponent: isHome ? m.away.name : m.home.name,
+      leagueId: m.leagueId, season: m.season, venue: isHome ? 'home' : 'away', ht: m.ht ? `${m.ht.home}-${m.ht.away}` : '—',
+      hit: r, included: crit.length > 0, reason, criteria: crit,
+    };
+  });
+}
+
+/** Compara las 7 frecuencias del Escáner (todas las competiciones) con las de solo competición, tramo a tramo. */
+export const SCANNER_TO_CRITERIA: Record<string, string> = {
+  home_last_20: 'home_20', home_last_10_home: 'home_10_home', home_last_6: 'home_6',
+  away_last_20: 'away_20', away_last_10_away: 'away_10_away', away_last_6: 'away_6', head_to_head: 'h2h_10',
+};
+export type SourceComparison = { key: string; label: string; scanner: number | null; scannerN: number; competition: number | null; competitionN: number; diff: number | null };
+export function compareSources(indicators: { key: string; label: string; percentage: number | null; sample_size: number }[], result: CriteriaResult | null): SourceComparison[] {
+  return indicators.map(i => {
+    const c = result?.items.find(x => x.key === SCANNER_TO_CRITERIA[i.key]);
+    const comp = c?.rate == null ? null : Math.round(c.rate * 1000) / 10;
+    return { key: i.key, label: i.label, scanner: i.percentage, scannerN: i.sample_size, competition: comp, competitionN: c?.n ?? 0, diff: i.percentage != null && comp != null ? Math.round((comp - i.percentage) * 10) / 10 : null };
+  });
 }

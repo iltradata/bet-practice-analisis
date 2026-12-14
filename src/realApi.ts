@@ -37,6 +37,30 @@ export type RealUsedMatch = {
   halftime_home: number;
   halftime_away: number;
   had_goal: boolean;
+  fulltime_home?: number | null;
+  fulltime_away?: number | null;
+  league_id?: number | null;
+  league_name?: string | null;
+  league_season?: number | string | null;
+};
+export type RealAuditRow = {
+  scope: 'home' | 'away' | 'h2h';
+  fixture_id: number | null;
+  date: string | null;
+  team_id: number | null;
+  opponent: string | null;
+  venue: 'home' | 'away' | null;
+  league_id: number | null;
+  league_name: string | null;
+  league_type: string | null;
+  league_season: number | string | null;
+  status: string | null;
+  halftime_home: number | null;
+  halftime_away: number | null;
+  had_goal: boolean | null;
+  included: boolean;
+  reason: string | null;
+  indicators: string[];
 };
 export type RealIndicator = {
   key: string;
@@ -57,6 +81,11 @@ export type RealAnalysis = {
   historical_warning: string | null;
   indicators: RealIndicator[];
   updated_at: string;
+  coverage_warning?: string | null;
+  sample_numerically_complete?: boolean;
+  competitions_included?: Record<string, unknown>[];
+  seasons_included?: Record<string, unknown>[];
+  audit?: RealAuditRow[];
 };
 export type RealOddsValue = { label: string; odd: number };
 export type RealOddsMarket = { id: number | null; name: string; values: RealOddsValue[] };
@@ -82,6 +111,8 @@ export type RealTeamStats = {
   average_goals_for: number | null;
   average_goals_against: number | null;
   average_ht_goals: number | null;
+  no_goal_record?: number;
+  seasons?: number[];
   warning: string | null;
   updated_at: string;
 };

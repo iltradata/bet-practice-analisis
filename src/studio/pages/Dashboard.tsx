@@ -28,7 +28,7 @@ export function Dashboard() {
   }, [upcoming, settings.favoriteLeagues]);
   const chosen = useMemo(() => new Set(allLeagues ? leagueOrder : leagueOrder.slice(0, DEFAULT_LEAGUE_LIMIT)), [allLeagues, leagueOrder]);
   const scoped = useMemo(() => upcoming.filter(f => f.league_id != null && chosen.has(f.league_id)), [upcoming, chosen]);
-  const { analyses, index, hist, keys } = useAnalyses(scoped, profile, TREND_MARKETS);
+  const { analyses, indexFor, hist, keys } = useAnalyses(scoped, profile, TREND_MARKETS);
 
   const counts = useMemo(() => ({
     total: fx.items.length,
@@ -44,7 +44,7 @@ export function Dashboard() {
       if (!ref || !analyses.get(f.id)?.ready) continue;
       for (const side of ['home', 'away'] as const) {
         const teamId = side === 'home' ? ref.homeId : ref.awayId;
-        const value = currentStreak(index, teamId, def.market, ref.t);
+        const value = currentStreak(indexFor(f), teamId, def.market, ref.t);
         if (value >= 2) {
           const team = side === 'home' ? f.home_team : f.away_team;
           const opp = side === 'home' ? f.away_team : f.home_team;
@@ -53,7 +53,7 @@ export function Dashboard() {
       }
     }
     return { def, rows: rows.sort((a, b) => b.value - a.value).slice(0, 5) };
-  }), [group, scoped, analyses, index]);
+  }), [group, scoped, analyses, indexFor]);
 
   const trends = useMemo(() => TREND_MARKETS.map(id => {
     const rows = scoped.map(f => ({ f, e: analyses.get(f.id)?.estimates.get(id) }))

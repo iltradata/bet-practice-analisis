@@ -33,6 +33,13 @@ La versión anterior (datos de demostración sintéticos) sigue disponible en `#
 - PPG = (3 × victorias + empates) / partidos.
 - Backtesting: aciertos, fallos, rachas y cuota de equilibrio (selecciones / aciertos) son reales. Beneficio, yield y drawdown usan la **cuota fija declarada por el usuario**, porque el proveedor no conserva cuotas históricas.
 
+### Escáner y solo competición (2026-12-14)
+
+- **ESCÁNER · TODAS LAS COMPETICIONES**: porcentaje devuelto por el motor original del Escáner (`/api/v1/betpractice/analysis`, el mismo servicio que `/api/v1/scanner/analysis`); BET PRACTICE no lo recalcula. Tocar ESCÁNER en la fila abre las tarjetas: siete frecuencias con aciertos y muestra, tarjetas complementarias de local y visitante, H2H 10, índice, avisos y partidos usados.
+- **SOLO {COMPETICIÓN}**: mismos siete tramos con partidos de la competición exacta (`league.id`) en la temporada actual y la anterior; cada cálculo usa un índice por competición, así liga y copa nunca se mezclan. Partidos sin resultado válido para el mercado se saltan y se completa con los anteriores.
+- **Rachas**: siempre desde el equipo analizado (también como visitante), orden cronológico explícito, sin duplicados; un partido sin HT se excluye y un 0-0 HT válido corta. Muestra = perfil de rachas (por defecto temporada actual + anterior de esa competición, como la referencia).
+- **Auditoría técnica** (plegada en el panel): A = registros del Escáner con fixture, fecha, rival, competición, id, temporada, L/V, HT, acierto e inclusión o motivo de exclusión (amistoso, sin HT, duplicado, posterior, fuera de muestra); B = lo mismo para solo competición.
+
 ## Endpoints usados (backend)
 
 | Endpoint | Uso | Caché backend |

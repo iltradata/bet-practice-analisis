@@ -4,8 +4,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { statusKind } from '../../realApi';
 import { loadFixtures, useHistories, type StudioFixture } from '../data';
-import { MARKET_BY_ID, buildTeamIndex, estimate, seasonsFor } from '../engine';
-import { criteriaFor } from '../prematch';
+import { MARKET_BY_ID, buildLeagueIndexes, estimate, leagueIndex, seasonsFor } from '../engine';
+import { competitionSeasons, criteriaFor } from '../prematch';
 import { useStudio } from '../store';
 import { dateKey, go, odd, stamp } from '../ui';
 
@@ -79,19 +79,20 @@ export function Live() {
     return out;
   }, [rows]);
   const hist = useHistories(keys);
-  const index = useMemo(() => buildTeamIndex(hist.matches), [hist.matches]);
+  const indexes = useMemo(() => buildLeagueIndexes(hist.matches), [hist.matches]);
   const market = MARKET_BY_ID.get('ht_over05')!;
   const calc = useMemo(() => new Map(rows.map(f => {
     if (f.home_team.id == null || f.away_team.id == null || f.league_season == null) return [f.id, null] as const;
     const ref = { homeId: f.home_team.id, awayId: f.away_team.id, t: Date.parse(f.date), season: f.league_season };
+    const index = leagueIndex(indexes, f.league_id);
     const e = estimate(index, ref, profile, market);
-    const c = criteria ? criteriaFor(index, ref.homeId, ref.awayId, ref.t, market, criteria) : null;
+    const c = criteria ? criteriaFor(index, ref.homeId, ref.awayId, ref.t, market, criteria, competitionSeasons(ref.season)) : null;
     const checks: boolean[] = [];
     if (cfg.minProb != null) checks.push(e.prob != null && e.prob * 100 >= cfg.minProb);
     if (cfg.minCrit != null) checks.push(c?.avg != null && c.avg * 100 >= cfg.minCrit);
     const pass = checks.length > 0 && (cfg.mode === 'all' ? checks.every(Boolean) : checks.some(Boolean));
     return [f.id, { e, c, pass }] as const;
-  })), [rows, index, profile, market, criteria, cfg.minProb, cfg.minCrit, cfg.mode]);
+  })), [rows, indexes, profile, market, criteria, cfg.minProb, cfg.minCrit, cfg.mode]);
 
   useEffect(() => {
     for (const [id, v] of calc) {

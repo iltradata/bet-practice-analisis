@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import {
-  MARKET_BY_ID, buildTeamIndex, estimate, ppg, seasonsFor, teamSample,
+  MARKET_BY_ID, buildLeagueIndexes, buildTeamIndex, estimate, leagueIndex, ppg, seasonsFor, teamSample,
   type FixtureRef, type MarketEstimate, type RealOddsProfile, type TeamIndex,
 } from './engine';
 import { useHistories, type HistoriesState, type StudioFixture } from './data';
@@ -35,6 +35,9 @@ export function useAnalyses(fixtures: StudioFixture[], profile: RealOddsProfile,
   const keys = useMemo(() => historyKeys(fixtures, profile), [fixtures, profile]);
   const hist: HistoriesState = useHistories(keys);
   const index: TeamIndex = useMemo(() => buildTeamIndex(hist.matches), [hist.matches]);
+  // Cálculos por partido: solo con la competición del partido (liga y copa no se mezclan).
+  const indexes = useMemo(() => buildLeagueIndexes(hist.matches), [hist.matches]);
+  const indexFor = useMemo(() => (fx: StudioFixture) => leagueIndex(indexes, fx.league_id), [indexes]);
   const analyses = useMemo(() => {
     const out = new Map<number, FixtureAnalysis>();
     for (const fx of fixtures) {
@@ -47,6 +50,7 @@ export function useAnalyses(fixtures: StudioFixture[], profile: RealOddsProfile,
       let homePpg: number | null = null;
       let awayPpg: number | null = null;
       if (ready && ref) {
+        const index = indexFor(fx);
         for (const id of marketIds) {
           const market = MARKET_BY_ID.get(id);
           if (market) estimates.set(id, estimate(index, ref, profile, market));
@@ -57,8 +61,8 @@ export function useAnalyses(fixtures: StudioFixture[], profile: RealOddsProfile,
       out.set(fx.id, { ready, estimates, homePpg, awayPpg });
     }
     return out;
-  }, [fixtures, profile, marketIds, index, hist.status]);
-  return { keys, hist, index, analyses };
+  }, [fixtures, profile, marketIds, indexFor, hist.status]);
+  return { keys, hist, index, indexFor, analyses };
 }
 
 /** Short competition code, e.g. "SCO-PRE" (country + initials of the league name). Full name goes in a tooltip. */
