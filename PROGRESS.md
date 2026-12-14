@@ -20,6 +20,26 @@
 | Correo Gmail y avisos | ✅ Proveedor `smtp` (Gmail, STARTTLS) y `gmail_api` (HTTPS); Resend eliminado; aviso al propietario por cada solicitud verificada y al solicitante al aprobar/rechazar; resultado en el historial; backend 196 pruebas OK con correo simulado |
 | Verificación producción | ✅ H2H: `head_to_head` requested_size 10, sample 10; `/api/v1/quota` y `/api/v1/admin/quota` → 401; odds con parámetro inválido → 422; Escáner frontend carga 829 partidos |
 
+## Reconstrucción Studio (misión actual, 2026-12-13)
+
+| Bloque | Estado |
+| --- | --- |
+| Inspección y mapa de funciones | ✅ Referencia revisada como invitado (escritorio y móvil); solo estructura funcional, sin copiar código, estilos ni recursos |
+| Bypass local | ✅ `ACCESS_DEV_BYPASS=1` solo con conexión directa a localhost y sin cabeceras de proxy; desactivado por defecto; pruebas: off → 401, proxy/host remoto → 401, local → 200 |
+| Backend histórico | ✅ `/api/v1/betpractice/league-history` y `/leagues` con APIQuotaManager, sesión, límite por cliente, caché LRU y coalescencia; agenda con `league_id`, `league_season`, `halftime` (aditivo) |
+| Diseño y navegación | ✅ Barra superior con iconos, azul marino y acento turquesa propios, cajón móvil, tira de países, error boundary por página |
+| Dashboard / Prepartido | ✅ Datos reales; ~36 mercados como columnas; probabilidad, cuota real, mejor cuota y valor; filtros estadísticos; presets; paginación |
+| Explorador | ✅ Partido (mercados, forma, H2H 10 con muestra parcial marcada, rachas, distribución, evolución, estadísticas, cuotas) y liga |
+| Cuota Real | ✅ Perfiles CRUD/duplicar/activar y vista previa real |
+| En vivo | ✅ Listado real, filtros, auto-actualización 60 s con tope 15 min |
+| Backtesting | ✅ Constructor y sistemas CRUD; verificado con Serie A 2025 (380 partidos reales, 316 selecciones, cifras coherentes) |
+| Perfiles / preferencias / respaldo | ✅ Respaldo `bet-practice-studio-backup-v1` validado (acepta el formato anterior) |
+| Pruebas | ✅ Backend 204 OK · Bet Practice 48 vitest + build · Escáner frontend build OK · validación en navegador local 1366×800 y 375×812 |
+
+Correcciones tras la validación visual: desbordamiento horizontal de la grilla, hamburguesa visible en escritorio, capa del menú móvil, panel de filtros sin cierre, cola de peticiones que superaba 5/s (ahora espaciada ≤4/s con reintento corto), H2H vacío con perfil de temporada actual.
+
+Limitaciones del proveedor: sin cuotas históricas (backtesting con cuota fija declarada), sin córners/tarjetas/xG/eventos por minuto, En vivo solo estado/minuto/marcador, partidos sin cuotas publicadas o sin HT.
+
 ## Cómo continuar
 
 - Backend: `cd backend; .\.venv\Scripts\python.exe -m unittest discover -v`

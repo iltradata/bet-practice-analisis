@@ -3,7 +3,7 @@
 
 export type Platform = 'betpractice' | 'scanner'
 export type AccessStatus = 'none' | 'pending' | 'approved' | 'rejected' | 'suspended' | 'revoked'
-export type Me = { authenticated: boolean; is_admin: boolean; email: string | null; platforms: Record<Platform, AccessStatus> }
+export type Me = { authenticated: boolean; is_admin: boolean; email: string | null; dev_bypass?: boolean; platforms: Record<Platform, AccessStatus> }
 export type AccessConfig = { email_verification_available: boolean; code_ttl_minutes: number }
 export type AdminUser = {
   id: number

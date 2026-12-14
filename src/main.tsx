@@ -1,15 +1,36 @@
-import React from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import App from './App';
 import { AccessGate } from './access/AccessGate';
 import { REAL_API_BASE } from './realApi';
-import './style.css';
+import StudioApp from './studio/StudioApp';
 import './access/access.css';
+
+// Versión anterior (datos de demostración) conservada en #/demo; se carga solo si se abre.
+const LegacyApp = lazy(async () => {
+  await import('./style.css');
+  return import('./App');
+});
+
+const isDemo = () => window.location.hash.startsWith('#/demo');
+
+function Root() {
+  const [demo, setDemo] = useState(isDemo);
+  useEffect(() => {
+    const on = () => setDemo(isDemo());
+    window.addEventListener('hashchange', on);
+    return () => window.removeEventListener('hashchange', on);
+  }, []);
+  return (
+    <AccessGate apiBase={REAL_API_BASE} platform="betpractice" title="BET PRACTICE ANÁLISIS" subtitle="Proyecto independiente de análisis de fútbol">
+      {access => (demo
+        ? <Suspense fallback={null}><LegacyApp access={access} /></Suspense>
+        : <StudioApp access={access} apiBase={REAL_API_BASE} />)}
+    </AccessGate>
+  );
+}
 
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <AccessGate apiBase={REAL_API_BASE} platform="betpractice" title="BET PRACTICE ANÁLISIS" subtitle="Proyecto independiente de análisis de fútbol">
-      {access => <App access={access} />}
-    </AccessGate>
+    <Root />
   </React.StrictMode>,
 );

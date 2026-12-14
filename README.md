@@ -1,72 +1,75 @@
 # BET PRACTICE ANÁLISIS
 
-Aplicación estática e independiente para aprender y explorar cálculos de fútbol con datos de demostración o con datos reales de API-Football obtenidos mediante el backend del Escáner ILTRA DATA. No recopila datos personales ni crea cuentas. No es un producto comercial ni un servicio de apuestas.
+Aplicación estática e independiente de análisis estadístico de fútbol con **datos reales de API-Football**, obtenidos mediante el backend propio (FastAPI del Escáner ILTRA DATA). No es un producto comercial ni un servicio de apuestas y no ofrece recomendaciones.
 
-> **Aviso:** Proyecto independiente de aprendizaje, sin afiliación, patrocinio ni respaldo de BetPractice o Tano. El nombre se menciona solo para identificar la referencia funcional. No se usan sus logotipos, imágenes ni código.
+> **Aviso:** Proyecto independiente de aprendizaje, sin afiliación, patrocinio ni respaldo de BetPractice o Tano. La referencia es solo funcional: la interfaz, el código, los estilos y los recursos gráficos se desarrollaron de forma independiente; no se usan sus logotipos, imágenes, textos ni código.
 
-## Módulos
+## Módulos (Studio)
 
-- **Pre partido:** calendario, países, competiciones, búsqueda, comparación de cuotas, estadísticas, rachas y filtros de rango.
-- **En vivo:** ventana de minutos, xG, tiros, córners, condición «cualquiera/todas», intervalo de actualización y detención automática. Los eventos y refrescos son simulados.
-- **Mercados y Cuotas:** catálogo por categoría, búsqueda, selecciones y comparación de cuotas por casa.
-- **Estadísticas:** promedios y frecuencias del conjunto histórico sintético.
-- **Perfil:** cuota real, PPG, estadísticas, rachas, favoritos, perfiles locales y respaldo JSON.
-- **Favoritos y Mis partidos:** seguimiento y liquidación manual de cada registro.
-- **Presets:** guardar, aplicar, editar y eliminar vistas de análisis.
-- **Motor y caché:** muestras por competición, fecha, temporada y localía; deduplicación por partido; almacenamiento en IndexedDB con vencimiento de la caché visible.
+| Módulo | Qué hace | Fuente |
+| --- | --- | --- |
+| **Dashboard** | Partidos por país del día (tira de banderas), totales, accesos rápidos, rachas del día (FT/HT/otros) y tendencias por mercado | Agenda del día + históricos de liga |
+| **Prepartido** | Lista completa por fecha; filtros por país, competición (con ligas favoritas) y texto; selección de hasta 8 mercados como columnas; probabilidad, cuota real, mejor cuota de casa y valor; filtros estadísticos; orden; presets; paginación; favoritos; registro en Mis partidos | Agenda, históricos, cuotas bajo demanda |
+| **Explorador · partido** | Mercados (≈36) con muestra local/visitante, forma y PPG, H2H (hasta 10, temporada actual y 3 anteriores, ampliable), rachas vigentes, distribución de marcadores, evolución, estadísticas HT y comparador de cuotas por casa | Históricos, `odds`, `stats` |
+| **Explorador · liga** | Frecuencias de mercados, clasificación calculada, promedios y distribución de goles por temporada | Históricos de liga |
+| **Cuota Real** | Perfiles: muestra (últimos 5/8/10/15, temporada actual, +1 o +2 anteriores), local como local/visitante/ambos, visitante igual, muestra mínima; crear, modificar, duplicar, eliminar, activar; vista previa con un partido real | Históricos de liga |
+| **En vivo** | Partidos en juego, minuto, marcador y HT; filtros (0-0, empate, diferencia de 1, minuto, competición, favoritos); actualización manual o automática cada 60 s (máx. 15 min); probabilidad prepartido de referencia; estadísticas HT bajo demanda | Agenda (caché 60 s) |
+| **Backtesting** | Constructor de sistemas (ligas, temporadas, mercado, perfil, filtros de probabilidad, frecuencias, rachas, PPG, equipos excluidos, importe y cuota de liquidación); informe (yield, unidades, acierto, muestra, cuota de equilibrio, drawdown, rachas), resultados por liga y temporada, curva y selecciones; guardar, cargar, editar, duplicar y eliminar | Históricos de liga |
+| **Favoritos** | Partidos (instantánea actualizable) y equipos (forma y PPG) | Local + históricos |
+| **Mis partidos** | Registro de práctica con mercado, casa, cuota e importe; liquidación manual; rendimiento por mercado | Local |
+| **Configuración** | Columnas/mercados, PPG, mejor cuota, valor, tamaño de página, respaldo JSON completo | Local |
 
-En modo demostración, las cuotas, marcadores, equipos y estadísticas son **ficticios**. No describen partidos reales ni sirven para tomar decisiones de apuestas. La actualización local vuelve a guardar los datos de demostración; no realiza consultas externas.
+La versión anterior (datos de demostración sintéticos) sigue disponible en `#/demo` y no se mezcla con los datos reales.
 
 ## Fórmulas
 
-- Cuota justa = `1 / (aciertos / tamaño de muestra)`. Si no hubo aciertos, no hay cuota estimable.
-- La muestra une partidos anteriores del local y visitante dentro de la competición y temporadas elegidas, y deduplica por ID.
-- Valor = `(cuota de la casa / cuota justa − 1) × 100`.
-- PPG = `(3 × victorias + empates) / partidos jugados`.
-- Los filtros de rangos combinan todas sus condiciones. Un registro sin dato no pasa un rango que lo requiere.
+- Muestra de un equipo: partidos **finalizados** (FT/AET/PEN) de la misma competición, **anteriores** al partido analizado (sin mirar el futuro), según el perfil (temporadas, últimos N, localía).
+- Frecuencia por equipo = aciertos / partidos de su muestra. **Probabilidad** = media de la frecuencia del local y la del visitante; si alguno no llega a la muestra mínima, no hay estimación (se muestra «—» con los tamaños).
+- **Cuota real** = 1 / probabilidad. **Valor** = cuota de la casa × probabilidad − 1.
+- Los mercados de descanso usan solo partidos con marcador HT; un partido sin HT no cuenta como fallo ni como acierto.
+- PPG = (3 × victorias + empates) / partidos.
+- Backtesting: aciertos, fallos, rachas y cuota de equilibrio (selecciones / aciertos) son reales. Beneficio, yield y drawdown usan la **cuota fija declarada por el usuario**, porque el proveedor no conserva cuotas históricas.
 
-## Modos de datos
+## Endpoints usados (backend)
 
-La barra superior y **Perfil → Fuente de datos** alternan entre dos modos que nunca se mezclan:
-
-- **DATOS DE DEMOSTRACIÓN** (predeterminado): conjunto sintético local, sin red. El módulo En vivo es una simulación y así se indica.
-- **DATOS REALES**: consume el backend FastAPI del Escáner ILTRA DATA (Railway), que consulta API-Football Pro con su administrador central de cuota. La clave del proveedor vive solo en ese backend; esta app no contiene credenciales.
-
-En modo real:
-
-| Módulo | Fuente | Endpoint |
+| Endpoint | Uso | Caché backend |
 | --- | --- | --- |
-| Pre partido | Agenda real del día | `GET /api/v1/betpractice/fixtures` |
-| En vivo | Estado, minuto y marcador reales (caché de 60 s; auto-actualización opcional cada 90 s, máx. 15 min) | `GET /api/v1/betpractice/fixtures` |
-| Mercados | Más de 0,5 HT con la muestra real deduplicada de los siete indicadores del Escáner; el resto se marca **no disponible** | `GET /api/v1/betpractice/analysis` |
-| Cuotas | Cuotas prepartido del proveedor por casa y mercado (caché de 15 min) | `GET /api/v1/betpractice/odds` |
-| Estadísticas | Estadísticas HT por equipo | `GET /api/v1/betpractice/fixtures/{id}/stats` |
-| Favoritos | Instantánea local de partidos reales (IndexedDB) | — |
-| Mis partidos | Registro local con etiqueta REAL/DEMO y liquidación manual | — |
-| Presets / Perfil | Locales; Perfil incluye la selección de modo | — |
+| `GET /api/v1/betpractice/fixtures` | Agenda por fecha (incluye `league_id`, `league_season`, `halftime`) | 60 s |
+| `GET /api/v1/betpractice/league-history?league&season` | Partidos finalizados de una temporada (FT y HT) | 6 h actual, 7 días cerrada |
+| `GET /api/v1/betpractice/leagues` | Competiciones activas y temporada actual | 24 h |
+| `GET /api/v1/betpractice/odds?fixture_id` | Cuotas prepartido por casa | 15 min |
+| `GET /api/v1/betpractice/fixtures/{id}/stats` | Estadísticas HT por equipo | — |
 
-Las consultas se hacen una vez por fecha y bajo demanda por partido (botones explícitos), nunca por renderizado. Si el backend o el proveedor fallan se muestra **DATOS NO DISPONIBLES** o, si existe, una **COPIA GUARDADA (NO ACTUAL)** con su hora; nunca datos ficticios como si fueran actuales. Cada bloque indica su **última actualización**.
+Todas pasan por `APIQuotaManager` y requieren sesión aprobada. En el navegador: cola de 3 peticiones simultáneas con espaciado (≤4/s), deduplicación de peticiones en curso, caché en memoria e IndexedDB, y carga progresiva (históricos solo de la página visible; «Calcular todas» explícito para filtros globales). Una copia guardada se muestra como **COPIA GUARDADA (NO ACTUAL)** con su hora.
 
-La URL del backend se puede cambiar en compilación con `VITE_API_BASE_URL`.
+## Limitaciones del proveedor / integración
+
+- Sin cuotas históricas: el backtesting liquida con cuota fija declarada (hipótesis visible).
+- Córners, tarjetas, xG, tiros y eventos minuto a minuto no están integrados; «siguiente gol por tramo» requeriría una consulta por partido y no se calcula.
+- En vivo: estado, minuto y marcador del listado diario; sin estadísticas en tiempo real.
+- Algunos partidos no tienen cuotas publicadas (respuesta vacía válida) o carecen de marcador HT.
 
 ## Acceso
 
-La aplicación muestra primero una pantalla de **solicitud de acceso** (sistema centralizado en el backend ILTRA DATA, compartido con el Escáner):
+Pantalla de solicitud de acceso centralizada en el backend (compartida con el Escáner): correo + código de un solo uso → **PENDIENTE** → el propietario aprueba por plataforma. La sesión es una cookie HttpOnly; la app no guarda credenciales ni tokens.
 
-1. El visitante ingresa su correo y elige BET PRACTICE, ESCÁNER o ambas.
-2. Recibe un código de un solo uso; al verificarlo la solicitud queda **PENDIENTE** (la verificación no concede acceso).
-3. El propietario aprueba o rechaza cada plataforma por separado en **Gestión de accesos** (visible solo para el propietario, en ambas apps).
-4. Suspendido o revocado → acceso bloqueado y sesiones invalidadas.
+### Bypass solo para desarrollo local
 
-La sesión es una cookie HttpOnly del backend; esta app no guarda credenciales ni tokens en el navegador. El acceso del propietario usa la credencial privada existente del backend, que solo se envía para abrir la sesión y no se almacena. Los endpoints de datos reales están protegidos en el backend (no solo ocultos en la interfaz). Navegadores que bloquean todas las cookies de terceros (p. ej. Safari) pueden requerir permitirlas para este sitio.
+Para probar sin aprobación en tu equipo: arranca el backend con `ACCESS_DEV_BYPASS=1` y apunta el frontend a él. El backend solo lo acepta si la petición llega directamente a `localhost`/`127.0.0.1`/`::1` sin cabeceras de proxy; está **desactivado por defecto**, no existe en Railway y no afecta a GitHub Pages. La app muestra una franja «Modo desarrollo local» cuando está activo.
+
+```powershell
+# backend (carpeta backend del Escáner), con bases temporales
+$env:ACCESS_DEV_BYPASS='1'; $env:ACCESS_DB_PATH="$env:TEMP\access_dev.sqlite3"; $env:API_FOOTBALL_QUOTA_DB_PATH="$env:TEMP\quota_dev.sqlite3"; $env:CORS_ORIGINS='http://localhost:5174'
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --port 8001
+# frontend
+$env:VITE_API_BASE_URL='http://localhost:8001'; npx vite --port 5174
+```
 
 ## Datos y seguridad
 
-GitHub Pages entrega solo recursos estáticos públicos; por eso la app no incluye ninguna clave. Perfiles, favoritos, seguimientos, presets y caché permanecen en el navegador (IndexedDB). El panel **Perfil → Respaldo** descarga o restaura un archivo JSON local (`bet-practice-local-backup-v1`) que incluye favoritos demo y **favoritos reales**, Mis partidos (con origen REAL/DEMO), perfiles, presets y el **modo Demo/Reales**. Los respaldos anteriores sin esos campos siguen siendo válidos y conservan los valores actuales. El archivo se valida por completo antes de tocar IndexedDB: si está corrupto se rechaza y los datos actuales no se modifican.
+GitHub Pages entrega solo recursos estáticos; la app no incluye claves. Configuración, perfiles, presets, sistemas, favoritos, Mis partidos y caché viven en IndexedDB. **Configuración → Respaldo** descarga/restaura `bet-practice-studio-backup-v1` (también acepta el formato anterior `bet-practice-local-backup-v1`); el archivo se valida por completo antes de escribir y uno corrupto se rechaza sin tocar los datos.
 
 ## Desarrollo
-
-Requiere Node.js 24 o compatible con Vite.
 
 ```sh
 npm ci
@@ -76,10 +79,8 @@ npm run build
 npm run preview
 ```
 
+La URL del backend se cambia en compilación con `VITE_API_BASE_URL` (por defecto, el backend de Railway).
+
 ## Publicación
 
-El workflow `.github/workflows/pages.yml` instala dependencias, ejecuta pruebas, compila `dist` y lo publica desde `main` mediante GitHub Pages. Vite usa `/bet-practice-analisis/` en la compilación publicada desde GitHub Actions.
-
-También permite importar archivos CSV o JSON propios en **Perfil → Datos y respaldo** (sin subirlos a ningún servidor ni incorporar claves API).
-
-GitHub Pages se utilizará solo para esta aplicación estática personal y de aprendizaje; no como SaaS ni servicio comercial. El modo demostración no realiza consultas externas; el modo de datos reales consulta únicamente el backend del Escáner. No hay autenticación de usuarios, almacenamiento compartido ni sincronización en nube. La interfaz y los recursos gráficos se desarrollaron de forma independiente.
+El workflow `.github/workflows/pages.yml` instala dependencias, ejecuta pruebas, compila `dist` y lo publica desde `main` en GitHub Pages (`/bet-practice-analisis/`). Uso personal y de aprendizaje; no es SaaS ni servicio comercial.
