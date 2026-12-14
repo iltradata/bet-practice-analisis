@@ -51,7 +51,7 @@ Todas pasan por `APIQuotaManager` y requieren sesión aprobada. En el navegador:
 
 ## Acceso
 
-Pantalla de solicitud de acceso centralizada en el backend (compartida con el Escáner): correo + código de un solo uso → **PENDIENTE** → el propietario aprueba por plataforma. La sesión es una cookie HttpOnly; la app no guarda credenciales ni tokens.
+**Uso personal del propietario.** La app muestra solo el ingreso del propietario: la credencial privada existente se envía una vez al backend, que abre una sesión HttpOnly de 30 días (persiste tras reinicios del servidor). No hay solicitudes de visitantes, verificación de correo ni aprobaciones en esta etapa; los endpoints de datos siguen protegidos en el backend. La app no guarda credenciales ni tokens; el gestor de contraseñas del navegador puede ofrecer recordarla (usuario «propietario»).
 
 ### Bypass solo para desarrollo local
 

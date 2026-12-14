@@ -19,8 +19,10 @@ export function Explorer({ route }: { route: Route }) {
   return (
     <div className="st-page">
       <div className="st-mode">
-        <button type="button" className={mode === 'liga' ? 'on' : ''} onClick={() => go('explorar/liga')}>Modo liga</button>
-        <button type="button" className={mode === 'partido' ? 'on' : ''} onClick={() => go('explorar/partido')}>Modo partido</button>
+        <span className={mode === 'liga' ? 'on' : ''} onClick={() => go('explorar/liga')}>Modo liga</span>
+        <button type="button" role="switch" aria-checked={mode === 'partido'} aria-label="Cambiar entre modo liga y modo partido"
+          className={`st-switch ${mode === 'partido' ? 'on' : ''}`} onClick={() => go(mode === 'liga' ? 'explorar/partido' : 'explorar/liga')}><i /></button>
+        <span className={mode === 'partido' ? 'on' : ''} onClick={() => go('explorar/partido')}>Modo partido</span>
       </div>
       {mode === 'liga' ? <LeagueMode route={route} /> : <GameMode route={route} />}
     </div>
@@ -401,10 +403,17 @@ function LeagueMode({ route }: { route: Route }) {
         {q && <ul className="st-list">{rows.map(l => (
           <li key={l.id} className="clickable" onClick={() => go(`explorar/liga/${l.id}/${l.current_season}`)}><Logo src={l.logo} alt={l.name} /><span><b>{l.name}</b><small>{l.country} · temporada {l.current_season}</small></span></li>
         ))}</ul>}
-        <h3 className="st-h3">Competiciones con partidos hoy</h3>
-        <div className="st-chips">{todayLeagues.map(l => (
-          <button type="button" key={l.id} className="st-chip" onClick={() => go(`explorar/liga/${l.id}/${l.season}`)}><Logo src={l.logo} alt={l.name} size={14} /> {l.country} · {l.name}</button>
-        ))}</div>
+        <div className="st-pill-selects">
+          <select aria-label="Competición con partidos hoy" value="" onChange={e => { const l = todayLeagues.find(x => String(x.id) === e.target.value); if (l) go(`explorar/liga/${l.id}/${l.season}`); }}>
+            <option value="">Liga con partidos hoy ({todayLeagues.length}) ▾</option>
+            {[...new Set(todayLeagues.map(l => l.country ?? 'Internacional'))].map(country => (
+              <optgroup key={country} label={country}>
+                {todayLeagues.filter(l => (l.country ?? 'Internacional') === country).map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
+              </optgroup>
+            ))}
+          </select>
+        </div>
+        <p className="st-hint c">Elige una competición del día o busca cualquier liga activa. Cada temporada se carga una vez y queda en caché.</p>
       </section>
     );
   }

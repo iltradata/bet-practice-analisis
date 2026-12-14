@@ -63,7 +63,7 @@ function Shell({ access, apiBase }: { access: AccessContext; apiBase: string }) 
         </nav>
         <h1 className="st-page-title">{title}</h1>
         <div className="st-user">
-          <span>{access.me.is_admin ? 'Propietario' : access.me.dev_bypass ? 'Desarrollo local' : access.me.email}</span>
+          <span>{access.me.is_admin || access.me.owner ? 'Propietario' : access.me.dev_bypass ? 'Desarrollo local' : access.me.email}</span>
           {!access.me.dev_bypass && (
             <button type="button" className="st-icon" onClick={() => void access.logout()} title="Cerrar sesión" aria-label="Cerrar sesión"><LogOut size={16} /></button>
           )}

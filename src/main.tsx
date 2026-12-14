@@ -4,6 +4,7 @@ import { AccessGate } from './access/AccessGate';
 import { REAL_API_BASE } from './realApi';
 import StudioApp from './studio/StudioApp';
 import './access/access.css';
+import './studio/gate-theme.css';
 
 // Versión anterior (datos de demostración) conservada en #/demo; se carga solo si se abre.
 const LegacyApp = lazy(async () => {

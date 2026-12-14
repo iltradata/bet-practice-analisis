@@ -1,0 +1,6 @@
+/* BET PRACTICE theme for the shared access screen (navy + teal, same palette as the Studio). */
+:root{--ag-bg:#1b2330;--ag-panel:#222c3b;--ag-accent:#22c7b0;--ag-accent-soft:#163f41}
+body{margin:0;background:#1b2330;font-family:'Open Sans','Segoe UI',system-ui,-apple-system,Roboto,sans-serif}
+.ag-card{border-color:#344058}
+.ag-form input[type=password]{background:#18202c;border-color:#344058}
+.ag-hp{position:absolute!important;left:-9999px!important;width:1px!important;height:1px!important;opacity:0!important}

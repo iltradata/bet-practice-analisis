@@ -61,6 +61,16 @@ export function useAnalyses(fixtures: StudioFixture[], profile: RealOddsProfile,
   return { keys, hist, index, analyses };
 }
 
+/** Short competition code, e.g. "SCO-PRE" (country + initials of the league name). Full name goes in a tooltip. */
+export function leagueCode(country: string | null | undefined, name: string) {
+  const c = (country ?? 'INT').normalize('NFD').replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || 'INT';
+  const words = name.normalize('NFD').replace(/[^A-Za-z0-9 ]/g, ' ').split(/\s+/).filter(Boolean);
+  const num = words.find(w => /^\d+$/.test(w)) ?? '';
+  const letters = words.filter(w => !/^\d+$/.test(w));
+  const abbr = letters.length === 1 ? letters[0].slice(0, 3) : letters.map(w => w[0]).join('').slice(0, 3);
+  return `${c}-${abbr.toUpperCase()}${num}`;
+}
+
 export function leagueLabel(fx: StudioFixture) {
   return `${fx.country ?? ''}${fx.country ? ' · ' : ''}${fx.competition}`;
 }

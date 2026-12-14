@@ -4,7 +4,7 @@ import { statusKind } from '../../realApi';
 import { loadFixtures, useHistories } from '../data';
 import { buildTeamIndex, ppg, resultFor, teamSample } from '../engine';
 import { useStudio } from '../store';
-import { Empty, FormDots, Logo, Notice, dateKey, go, hour, num, shortDate } from '../ui';
+import { Empty, FormDots, Logo, Notice, dateKey, go, hour, num, shortDate , OTHER_STATUS } from '../ui';
 
 export function Favorites() {
   const { favFixtures, favTeams, toggleFavFixture, toggleFavTeam, replaceAll, notify } = useStudio();
@@ -48,7 +48,7 @@ export function Favorites() {
         sorted.length ? (
           <ul className="st-list">{sorted.map(f => (
             <li key={f.id} className="clickable" onClick={() => go(`explorar/partido/${dateKey(new Date(f.date))}/${f.id}`)}>
-              <span><b>{f.home_team.name} – {f.away_team.name}</b><small>{f.country} · {f.competition} · {shortDate(f.date)} {hour(f.date)} · {statusKind(f.status.short) === 'scheduled' ? 'Programado' : `${f.status.long} ${f.goals.home ?? ''}-${f.goals.away ?? ''}`}</small></span>
+              <span><b>{f.home_team.name} – {f.away_team.name}</b><small>{f.country} · {f.competition} · {shortDate(f.date)} {hour(f.date)} · {statusKind(f.status.short) === 'scheduled' ? 'Programado' : OTHER_STATUS[f.status.short] ?? `${f.status.long}${f.goals.home != null ? ` ${f.goals.home}-${f.goals.away}` : ''}`}</small></span>
               <button type="button" className="st-icon fav" aria-label="Quitar favorito" onClick={e => { e.stopPropagation(); toggleFavFixture(f); }}><Star size={14} /></button>
             </li>
           ))}</ul>

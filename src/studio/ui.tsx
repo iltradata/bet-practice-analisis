@@ -10,6 +10,9 @@ export const signed = (v: number | null | undefined, digits = 1, suffix = '') =>
   v == null || !Number.isFinite(v) ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(digits)}${suffix}`;
 
 const TZ = 'America/Bogota';
+/** Short Spanish label for non-standard states (postponed, cancelled…), or null. */
+export const OTHER_STATUS: Record<string, string> = { PST: 'Aplazado', CANC: 'Cancelado', ABD: 'Suspendido', AWD: 'Adjudicado', WO: 'W.O.', SUSP: 'Interrumpido', INT: 'Interrumpido' };
+
 export function dateKey(d: Date = new Date()): string {
   const parts = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(d);
   const get = (t: string) => parts.find(p => p.type === t)?.value ?? '';

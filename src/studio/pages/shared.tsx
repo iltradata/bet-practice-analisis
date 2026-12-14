@@ -6,7 +6,7 @@ import { useStudio } from '../store';
 import { Logo, Modal, num, odd } from '../ui';
 import type { RealOdds } from '../../realApi';
 
-export const CountryStrip = memo(function CountryStrip({ fixtures, active, onPick }: { fixtures: StudioFixture[]; active?: string | null; onPick: (country: string) => void }) {
+export const CountryStrip = memo(function CountryStrip({ fixtures, active, onPick, compact = false }: { fixtures: StudioFixture[]; active?: string | null; onPick: (country: string) => void; compact?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const countries = useMemo(() => {
     const map = new Map<string, { name: string; flag: string | null; count: number }>();
@@ -21,7 +21,7 @@ export const CountryStrip = memo(function CountryStrip({ fixtures, active, onPic
   const scroll = (d: number) => ref.current?.scrollBy({ left: d * 320, behavior: 'smooth' });
   if (!countries.length) return null;
   return (
-    <div className="st-strip">
+    <div className={`st-strip${compact ? ' compact' : ''}`}>
       <button type="button" className="st-icon" aria-label="Anteriores" onClick={() => scroll(-1)}><ChevronLeft size={16} /></button>
       <div ref={ref} className="st-strip-track">
         {countries.map(c => (

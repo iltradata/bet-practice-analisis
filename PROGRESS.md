@@ -40,6 +40,16 @@ Correcciones tras la validación visual: desbordamiento horizontal de la grilla,
 
 Limitaciones del proveedor: sin cuotas históricas (backtesting con cuota fija declarada), sin córners/tarjetas/xG/eventos por minuto, En vivo solo estado/minuto/marcador, partidos sin cuotas publicadas o sin HT.
 
+## Acceso personal y pulido visual (2026-12-13)
+
+| Bloque | Estado |
+| --- | --- |
+| Modo personal | ✅ Predeterminado; solicitudes/verificación → 403; sesiones de usuarios previas no aceptadas (datos conservados); `ACCESS_PUBLIC_REQUESTS=1` lo revierte |
+| Sesión de propietario | ✅ 30 días, HttpOnly/Secure/Partitioned, hash en `owner_sessions` (migración aditiva v2); sobrevive a reinicios (verificado en local); no abre endpoints administrativos |
+| Interfaz | ✅ Ambas apps muestran solo «Ingreso del propietario»; tema del Studio en BET PRACTICE |
+| Pulido visual | ✅ Encabezados de mercado rellenos, código de liga + bandera, tira compacta, totales del día, interruptor modo liga/partido, selector de ligas por país, Mis partidos rehecho, estados aplazado/cancelado |
+| Verificación | ✅ Backend 224 · BET PRACTICE 48 + build · Escáner build · flujo local: ingreso, reinicio, registro, liquidación, favoritos, presets |
+
 ## Cómo continuar
 
 - Backend: `cd backend; .\.venv\Scripts\python.exe -m unittest discover -v`

@@ -2,12 +2,12 @@ import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'r
 import { Columns3, Filter, Plus, Save, SlidersHorizontal, Star, Ticket, Trash2, X } from 'lucide-react';
 import { statusKind, type RealOdds } from '../../realApi';
 import { cachedOdds, loadOdds, useFixtures, type StudioFixture } from '../data';
-import { useAnalyses } from '../analysis';
+import { leagueCode, useAnalyses } from '../analysis';
 import { MARKETS, MARKET_BY_ID, bookOddsFor, valuePct, type MarketEstimate } from '../engine';
 import { uid, useStudio, type SortKey, type StatFilter } from '../store';
 import { BetDialog, CountryStrip, TeamCell } from './shared';
 import {
-  DateNav, Empty, Loading, MarketPicker, Notice, Popover, dateKey, go, hour, odd, pct, signed, stamp, tone, type Route,
+  DateNav, Empty, Loading, Logo, OTHER_STATUS, MarketPicker, Notice, Popover, dateKey, go, hour, odd, pct, signed, stamp, tone, type Route,
 } from '../ui';
 
 const SORTS: Record<SortKey, string> = { time: 'Hora', prob: 'Probabilidad (1ª columna)', value: 'Valor (1ª columna)', league: 'Competición' };
@@ -72,6 +72,7 @@ export function Coupon({ route }: { route: Route }) {
   const filterMarkets = useMemo(() => [...new Set([...markets, ...statFilters.map(f => f.marketId)])], [markets, statFilters]);
   const { analyses, hist, keys } = useAnalyses(scopeFixtures, profile, filterMarkets);
   const allLeagueCount = useMemo(() => new Set(base.map(f => f.league_id).filter(Boolean)).size, [base]);
+  const dayLeagueCount = useMemo(() => new Set(fx.items.map(f => f.league_id).filter(Boolean)).size, [fx.items]);
 
   useEffect(() => {
     const next = new Map<number, RealOdds>();
@@ -156,7 +157,7 @@ export function Coupon({ route }: { route: Route }) {
         <button type="button" className="st-btn ghost sm" onClick={() => { setLeagues([]); setStatFilters([]); setCountry(null); setMinValue(null); setSearch(''); }}>Limpiar filtros</button>
       )}
       <div className="st-active-filters">
-        {statFilters.length === 0 ? <small className="st-hint">No hay filtros estadísticos.</small> : statFilters.map(sf => (
+        {statFilters.length === 0 ? <small className="st-hint">No has añadido filtros.</small> : statFilters.map(sf => (
           <span key={sf.id} className="st-chip on">{MARKET_BY_ID.get(sf.marketId)?.short} {sf.side === 'avg' ? 'media' : sf.side === 'home' ? 'local' : 'visit.'} ≥ {sf.min}%
             <button type="button" aria-label="Quitar filtro" onClick={() => setStatFilters(statFilters.filter(x => x.id !== sf.id))}><X size={11} /></button></span>
         ))}
@@ -192,10 +193,11 @@ export function Coupon({ route }: { route: Route }) {
           <label className="st-search"><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Buscar equipo o liga" /></label>
           <button type="button" className="st-btn ghost" onClick={() => setRefresh(r => r + 1)}>Actualizar</button>
         </div>
-        <CountryStrip fixtures={fx.items} active={country} onPick={c => setCountry(cur => (cur === c ? null : c))} />
+        <CountryStrip compact fixtures={fx.items} active={country} onPick={c => setCountry(cur => (cur === c ? null : c))} />
         {fx.error && <Notice kind={fx.stale ? 'warn' : 'error'}>{fx.error}{fx.stale ? ` Mostrando COPIA GUARDADA (NO ACTUAL) de ${stamp(fx.updatedAt)}.` : ''}</Notice>}
         <div className="st-counter">
-          Mostrando <b>{shown.length}</b> de <b>{total}</b> partidos · {allLeagueCount} ligas · actualizado {stamp(fx.updatedAt)}
+          Mostrando <b>{shown.length}</b> de <b>{total}</b> partidos en <b>{allLeagueCount}</b> ligas
+          <small>(de un total de {fx.items.length} partidos en {dayLeagueCount} ligas en la fecha · actualizado {stamp(fx.updatedAt)})</small>
           <span className="st-hint"> · históricos {keys.length - hist.pending}/{keys.length}</span>
         </div>
         {needAll && !calcAll && (
@@ -231,8 +233,8 @@ export function Coupon({ route }: { route: Route }) {
                   <div className="st-match" onClick={() => go(`explorar/partido/${date}/${f.id}`)} role="button" tabIndex={0}
                     onKeyDown={e => e.key === 'Enter' && go(`explorar/partido/${date}/${f.id}`)}>
                     <div className="st-match-head">
-                      <span className="st-league" title={f.competition}>{f.country ? `${f.country.slice(0, 3).toUpperCase()} · ` : ''}{f.competition}</span>
-                      <span className={`st-time ${kind}`}>{kind === 'live' ? `${f.status.elapsed ?? ''}' ${f.goals.home}-${f.goals.away}` : kind === 'finished' ? `${f.goals.home}-${f.goals.away}` : hour(f.date)}</span>
+                      <span className="st-league" title={`${f.country ?? ''} · ${f.competition}`}><Logo src={f.country_flag ?? f.league_logo} alt={f.country ?? ''} size={18} />{leagueCode(f.country, f.competition)}</span>
+                      <span className={`st-time ${kind}`}>{kind === 'live' ? `${f.status.elapsed ?? ''}' ${f.goals.home}-${f.goals.away}` : kind === 'finished' ? `${f.goals.home}-${f.goals.away}` : OTHER_STATUS[f.status.short] ?? hour(f.date)}</span>
                     </div>
                     <TeamCell name={f.home_team.name} logo={f.home_team.logo} ppg={a?.homePpg ?? null} showPpg={settings.showPpg} />
                     <TeamCell name={f.away_team.name} logo={f.away_team.logo} ppg={a?.awayPpg ?? null} showPpg={settings.showPpg} />

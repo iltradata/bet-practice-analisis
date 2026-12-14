@@ -18,6 +18,8 @@ export function AccessGate({ apiBase, platform, title, subtitle, children }: Pro
   const [me, setMe] = useState<Me | null>(null)
   const [loadError, setLoadError] = useState('')
   const [emailAvailable, setEmailAvailable] = useState<boolean | null>(null)
+  // Personal mode (backend default): only the owner signs in; visitor requests are disabled.
+  const [personal, setPersonal] = useState(true)
 
   const refresh = useCallback(async () => {
     try {
@@ -25,6 +27,7 @@ export function AccessGate({ apiBase, platform, title, subtitle, children }: Pro
       const [current, config] = await Promise.all([api.me(), api.config().catch(() => null)])
       setMe(current)
       setEmailAvailable(config ? config.email_verification_available : null)
+      setPersonal(config ? config.personal_mode !== false : true)
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : 'Error de conexión')
     }
@@ -34,7 +37,7 @@ export function AccessGate({ apiBase, platform, title, subtitle, children }: Pro
 
   const logout = useCallback(async () => {
     try {
-      if (me?.is_admin) await api.adminLogout()
+      if (me?.is_admin || me?.owner) await api.adminLogout()
       await api.logout()
     } finally {
       await refresh()
@@ -61,6 +64,10 @@ export function AccessGate({ apiBase, platform, title, subtitle, children }: Pro
     return <>{children({ me, logout, refresh })}</>
   }
 
+  if (personal) {
+    return <OwnerScreen api={api} title={title} subtitle={subtitle} onChanged={refresh} />
+  }
+
   return (
     <AccessScreen api={api} me={me} platform={platform} title={title} subtitle={subtitle}
       emailAvailable={emailAvailable} onChanged={refresh} onLogout={logout} />
@@ -70,8 +77,56 @@ export function AccessGate({ apiBase, platform, title, subtitle, children }: Pro
 function Brand({ title, subtitle }: { title: string; subtitle: string }) {
   return (
     <div className="ag-brand">
-      <div className="ag-mark">{title.slice(0, 2).toUpperCase()}</div>
+      <div className="ag-mark">{title.split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase()}</div>
       <div><h1>{title}</h1><p>{subtitle}</p></div>
+    </div>
+  )
+}
+
+/** Personal mode: owner sign-in only. The credential is sent once to the backend, which answers with
+ * HttpOnly cookies (30-day owner session). Nothing is written to localStorage; the browser's own
+ * password manager may offer to remember it (username field "propietario"). */
+function OwnerScreen({ api, title, subtitle, onChanged }: {
+  api: ReturnType<typeof createAccessApi>; title: string; subtitle: string; onChanged: () => Promise<void>
+}) {
+  const [token, setToken] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    setBusy(true); setError('')
+    try {
+      await api.adminLogin(token)
+      setToken('')
+      await onChanged()
+    } catch (err) {
+      setToken('')
+      if (err instanceof AccessApiError) {
+        setError(err.status === 401 ? 'Credencial no válida.'
+          : err.status === 429 ? `Demasiados intentos. Espera ${err.retryAfter ? Math.ceil(err.retryAfter / 60) + ' min' : 'unos minutos'}.`
+            : err.message)
+      } else setError('Ocurrió un error inesperado.')
+    } finally { setBusy(false) }
+  }
+
+  return (
+    <div className="ag-screen">
+      <div className="ag-card">
+        <Brand title={title} subtitle={subtitle} />
+        <h2>Ingreso del propietario</h2>
+        <p className="ag-muted">Uso personal. Ingresa tu credencial privada; la sesión queda abierta 30 días en este navegador.</p>
+        <form onSubmit={submit} className="ag-form">
+          <input className="ag-hp" type="text" name="username" autoComplete="username" value="propietario" readOnly tabIndex={-1} aria-hidden="true" />
+          <label>Credencial privada
+            <input type="password" name="password" autoComplete="current-password" required minLength={32} autoFocus
+              value={token} onChange={e => setToken(e.target.value)} />
+          </label>
+          <button type="submit" className="ag-primary" disabled={busy || token.length < 32}>{busy ? 'Ingresando…' : 'INGRESAR'}</button>
+        </form>
+        {error && <p className="ag-error" role="alert">{error}</p>}
+        <small className="ag-muted">La credencial se envía solo al servidor y no se guarda en el almacenamiento de la página.</small>
+      </div>
     </div>
   )
 }
