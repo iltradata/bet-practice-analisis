@@ -1,8 +1,10 @@
-import { Component, lazy, Suspense, useEffect, type ReactNode } from 'react';
+import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { LogOut, Settings } from 'lucide-react';
 import type { AccessContext } from '../access/AccessGate';
 import { StudioProvider, useStudio } from './store';
 import { go, Loading, useRoute } from './ui';
+import { realApi } from '../realApi';
+import { USAGE_EVENT, parseUsage, usageLevel, usageText, type ApiUsage } from './usage';
 import { PrePartido } from './pages/PrePartido';
 import './studio.css';
 import './bp.css';
@@ -24,12 +26,12 @@ export const NAV = [
   { id: 'prepartido', label: '1 GOL PRIMER TIEMPO', icon: '' },
   { id: 'tendencias', label: 'TENDENCIAS', icon: '' },
   { id: 'favoritos', label: 'Favoritos', icon: '⭐' },
-  { id: 'favoritos-vip', label: 'Favoritos VIP', icon: '♛' },
   { id: 'backtesting', label: 'Backtesting', icon: '' },
   { id: 'perfil', label: 'Perfil', icon: '' },
 ] as const;
 // Fuera de la navegación pero conservadas (sus datos —apuestas, favoritos, registros— no se borran): siguen abriendo por enlace.
-const OTHER_PAGES = ['configuracion', 'cuota-real', 'accesos', 'en-vivo', 'mis-partidos', 'explorar', 'dashboard'];
+// «favoritos-vip»: fuera de la navegación; sus datos (marca ♛) se conservan y la ruta sigue abriendo.
+const OTHER_PAGES = ['favoritos-vip', 'configuracion', 'cuota-real', 'accesos', 'en-vivo', 'mis-partidos', 'explorar', 'dashboard'];
 
 function Shell({ access, apiBase }: { access: AccessContext; apiBase: string }) {
   const route = useRoute();
@@ -54,6 +56,7 @@ function Shell({ access, apiBase }: { access: AccessContext; apiBase: string }) 
         <div className="bp-top-right">
           <span className="who">Perfil activo: <b>{user.name}</b></span>
           <span className="bp-badge">Datos reales (API-Football)</span>
+          <ApiUsageBadge />
           <button type="button" className="bp-linkbtn" onClick={() => go('configuracion')}><Settings size={13} /> Ajustes</button>
           {!access.me.dev_bypass && (
             <button type="button" className="bp-linkbtn" onClick={() => void access.logout()} title="Cerrar sesión" aria-label="Cerrar sesión"><LogOut size={14} /></button>
@@ -87,6 +90,30 @@ function Shell({ access, apiBase }: { access: AccessContext; apiBase: string }) 
 
 export default function StudioApp({ access, apiBase }: { access: AccessContext; apiBase: string }) {
   return <StudioProvider><Shell access={access} apiBase={apiBase} /></StudioProvider>;
+}
+
+/**
+ * Consumo diario de API-Football de la cuenta compartida (Escáner + Bet Practice), leído del backend
+ * (/api/v1/betpractice/usage → APIQuotaManager; nunca consulta al proveedor). Sin dato real: «API —».
+ */
+function ApiUsageBadge() {
+  const [usage, setUsage] = useState<ApiUsage | null>(null);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    let alive = true;
+    const load = () => realApi.usage().then(b => { if (!alive) return; const u = parseUsage(b); setUsage(u); setErr(u ? '' : 'Respuesta sin datos de consumo'); })
+      .catch(e => { if (alive) { setUsage(null); setErr((e as Error).message); } });
+    void load();
+    const id = window.setInterval(() => { if (document.visibilityState === 'visible') void load(); }, 120_000);
+    const on = () => void load();
+    window.addEventListener(USAGE_EVENT, on);
+    return () => { alive = false; window.clearInterval(id); window.removeEventListener(USAGE_EVENT, on); };
+  }, []);
+  const level = usageLevel(usage);
+  const title = usage
+    ? `Consumo diario de API-Football (cuenta compartida Escáner + Bet Practice): ${usage.used} usadas, ${usage.remaining} restantes de ${usage.limit}. Se reinicia a las 00:00 UTC. Fuente: ${usage.source === 'provider' ? 'contador del proveedor' : 'reservas del backend'}. Clic para actualizar.`
+    : `Consumo no disponible${err ? `: ${err}` : ''}. Clic para reintentar.`;
+  return <button type="button" className={`bp-usage ${level}`} title={title} onClick={() => window.dispatchEvent(new Event(USAGE_EVENT))}>{usageText(usage)}</button>;
 }
 
 /** Un error en una página se muestra en esa página y no deja en blanco la aplicación. */

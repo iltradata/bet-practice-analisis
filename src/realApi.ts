@@ -165,6 +165,8 @@ export const realApi = {
   analysis: (fixtureId: number, signal?: AbortSignal) =>
     getJson<RealAnalysis>('/api/v1/betpractice/analysis', { fixture_id: fixtureId, timezone: REAL_TIMEZONE }, signal),
   odds: (fixtureId: number, signal?: AbortSignal) => getJson<RealOdds>('/api/v1/betpractice/odds', { fixture_id: fixtureId }, signal),
+  /** Consumo diario compartido (lee APIQuotaManager; no consulta al proveedor). */
+  usage: (signal?: AbortSignal) => getJson<unknown>('/api/v1/betpractice/usage', {}, signal),
   stats: (fixtureId: number, signal?: AbortSignal) =>
     getJson<RealFixtureStats>(`/api/v1/betpractice/fixtures/${fixtureId}/stats`, { timezone: REAL_TIMEZONE }, signal),
 };

@@ -411,3 +411,12 @@
   .bp-tr-head{flex-wrap:wrap}
   .bp-tr-table th:nth-child(3),.bp-tr-table td:nth-child(3){display:none}
 }
+
+/* ---- filtros aplicados y contador de API ---- */
+.bp-applied{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;border:1px solid #2f5d3a;background:#08140b;border-radius:8px;padding:7px 10px;margin:0 0 8px;font-size:12px}
+.bp-applied small{color:var(--muted)}
+.bp-applied .bp-pill{margin-left:auto}
+.bp-usage{background:none;border:1px solid var(--line);border-radius:10px;padding:2px 8px;font-size:10.5px;cursor:pointer;font-variant-numeric:tabular-nums;color:var(--muted)}
+.bp-usage.ok{color:#7ee787;border-color:#1f3a25}
+.bp-usage.warn{color:#e3a83a;border-color:#4a3812}
+.bp-usage.crit{color:#ff7b72;border-color:#4a1f1d}

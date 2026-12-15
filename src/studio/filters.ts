@@ -33,7 +33,11 @@ export const FILTER_GROUPS: FilterGroup[] = [
   { id: 's', tab: 'Estadísticas', title: 'Goles primer tiempo', items: statItems('goals_ht') },
   { id: 'k', tab: 'Rachas', title: 'HT Over 0,5', items: streakItems('ht_over0.5') },
   { id: 'k', tab: 'Rachas', title: 'HT Under 0,5', items: streakItems('ht_under0.5') },
-  { id: 'c', tab: 'Criterios', title: 'Criterios (siete indicadores del Escáner)', items: [
+  { id: 'c', tab: 'Criterios', title: 'Escáner · todas las competiciones (el % ESCÁNER de la tabla)', items: [
+    { key: 'e:avg', label: 'Promedio descriptivo %', kind: 'range', hint: 'Promedio de las siete frecuencias del Escáner. Requiere el análisis del Escáner (ANALIZAR).' },
+    { key: 'e:min', label: 'Criterio más bajo %', kind: 'range', hint: 'La menor de las siete frecuencias del Escáner con datos.' },
+  ] },
+  { id: 'c', tab: 'Criterios', title: 'Solo competición (el % SOLO … de la tabla)', items: [
     { key: 'c:all', label: 'Cumple todos los criterios activos', kind: 'check' },
     { key: 'c:avg', label: 'Promedio descriptivo %', kind: 'range' },
     { key: 'c:min', label: 'Criterio más bajo %', kind: 'range' },
@@ -54,11 +58,44 @@ export type FilterRow = {
   stats: Map<string, StatValue>;
   streaks: Map<string, { home: StreakValue; away: StreakValue }>;
   crit: { avg: number | null; min: number | null; allPass: boolean } | null;
+  /** Escáner general: promedio descriptivo y frecuencia más baja, en % (0-100). */
+  scan?: { avg: number | null; min: number | null } | null;
 };
 
-const hasBound = (r: Range | undefined) => !!r && ((r.min != null && Number.isFinite(r.min)) || (r.max != null && Number.isFinite(r.max)));
+const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const hasBound = (r: Range | undefined) => !!r && (finite(r.min) || finite(r.max));
+/** Rango inclusivo (valor >= mínimo y <= máximo). Extremo vacío = sin restricción; sin dato con un límite activo = no cumple. */
 export const inRange = (v: number | null | undefined, r: Range | undefined) =>
-  !hasBound(r) || (v != null && Number.isFinite(v) && (r!.min == null || v >= r!.min) && (r!.max == null || v <= r!.max));
+  !hasBound(r) || (finite(v) && (!finite(r!.min) || v >= r!.min) && (!finite(r!.max) || v <= r!.max));
+
+/** Número escrito por el usuario: acepta coma o punto decimal («1,5» = 1.5); vacío o inválido = null (nunca 0 ni NaN). */
+export function parseNum(text: string | null | undefined): number | null {
+  const t = String(text ?? '').trim().replace(/\s/g, '');
+  if (!t) return null;
+  let s = t;
+  if (s.includes(',') && s.includes('.')) s = s.lastIndexOf(',') > s.lastIndexOf('.') ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '');
+  else s = s.replace(',', '.');
+  if (!/^[-+]?(\d+\.?\d*|\.\d+)$/.test(s)) return null;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** Escáner general de una fila: promedio descriptivo y frecuencia más baja (%), sin inventar si no hay análisis. */
+export function scanFigures(a: { descriptive_average: number | null; indicators: { percentage: number | null }[] } | null | undefined): { avg: number | null; min: number | null } | null {
+  if (!a) return null;
+  const ps = a.indicators.map(i => i.percentage).filter(finite);
+  return { avg: finite(a.descriptive_average) ? a.descriptive_average : null, min: ps.length ? Math.min(...ps) : null };
+}
+
+/**
+ * «Por jugar»: solo partidos que aún no empezaron según el estado del proveedor Y la hora real.
+ * Un partido cuya hora de inicio ya pasó no es «por jugar» aunque el proveedor no haya actualizado el estado.
+ */
+export const NOT_STARTED = new Set(['NS', 'TBD']);
+export function isUpcoming(status: string, kickoffIso: string, now: number): boolean {
+  const t = Date.parse(kickoffIso);
+  return NOT_STARTED.has(status) && Number.isFinite(t) && t > now;
+}
 /** Racha actual igual a la máxima del período (con al menos un acierto). */
 export const atItsMax = (s: StreakValue | undefined) => !!s && s.n > 0 && s.max > 0 && s.current === s.max;
 
@@ -93,6 +130,8 @@ export function passes(row: FilterRow, f: FilterState): boolean {
       } else if (side === 'any') {
         if (!(inRange(s?.home.current, rg) || inRange(s?.away.current, rg))) return false;
       } else if (!inRange(side === 'home' ? s?.home.current : s?.away.current, rg)) return false;
+    } else if (kind === 'e') {
+      if (!inRange(id === 'avg' ? row.scan?.avg : row.scan?.min, rg)) return false;
     } else if (kind === 'c') {
       if (id === 'all') { if (!row.crit?.allPass) return false; continue; }
       const v = id === 'avg' ? row.crit?.avg : row.crit?.min;
