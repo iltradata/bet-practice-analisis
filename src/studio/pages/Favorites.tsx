@@ -26,8 +26,8 @@ function evaluate(f: StudioFixture): Item {
   return { ...base, outcome: hit ? 'won' : 'lost', units: hit ? pick.odd - 1 : -1 };
 }
 
-export function Favorites() {
-  const { favFixtures, favTeams, toggleFavFixture, toggleFavTeam, replaceAll, notify } = useStudio();
+export function Favorites({ vip = false }: { vip?: boolean } = {}) {
+  const { favFixtures: allFav, favTeams, toggleFavFixture, toggleFavTeam, replaceAll, notify } = useStudio();
   const [tab, setTab] = useState<'next' | 'hist' | 'teams'>('next');
   const [busy, setBusy] = useState(false);
   const [range, setRange] = useState<(typeof RANGES)[number][0]>('30');
@@ -35,15 +35,17 @@ export function Favorites() {
   const [bank, setBank] = useState(10000);
   const [unit, setUnit] = useState(100);
   const [filter, setFilter] = useState<'all' | Outcome>('all');
+  // Favoritos VIP: los favoritos marcados con ♛ (misma base de datos; quitar la marca no borra el favorito).
+  const favFixtures = useMemo(() => (vip ? allFav.filter(f => f.pick?.vip) : allFav), [allFav, vip]);
   const items = useMemo(() => favFixtures.map(evaluate), [favFixtures]);
   const next = items.filter(i => i.outcome === 'pending' && statusKind(i.f.status.short) !== 'finished').sort((a, b) => Date.parse(a.f.date) - Date.parse(b.f.date));
   const history = items.filter(i => i.outcome !== 'pending' || statusKind(i.f.status.short) === 'finished');
 
   async function refresh() {
     setBusy(true);
-    const dates = [...new Set(favFixtures.map(f => dateKey(new Date(f.date))))];
+    const dates = [...new Set(allFav.map(f => dateKey(new Date(f.date))))];
     let updated = 0; let failed = 0;
-    const out = [...favFixtures];
+    const out = [...allFav]; // siempre la base completa: en VIP no se pierden los demás favoritos
     for (const d of dates) {
       try {
         const r = await loadFixtures(d, true);
@@ -92,7 +94,7 @@ export function Favorites() {
   return (
     <div className="bp-page">
       <div className="bp-row between" style={{ marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
-        <h2 style={{ margin: 0, fontSize: 19 }}>⭐ Favoritos</h2>
+        <h2 style={{ margin: 0, fontSize: 18 }}>{vip ? '♛ Favoritos VIP' : '⭐ Favoritos'}</h2>
         <div className="bp-row" style={{ flexWrap: 'wrap' }}>
           <button type="button" className={`bp-pill sm ${tab === 'next' ? 'on' : ''}`} onClick={() => setTab('next')}>Próximos ({next.length})</button>
           <button type="button" className={`bp-pill sm ${tab === 'hist' ? 'on' : ''}`} onClick={() => setTab('hist')}>Historial ({history.length})</button>

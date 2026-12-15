@@ -4,6 +4,10 @@ Aplicación estática e independiente de análisis estadístico de fútbol con *
 
 > **Aviso:** Proyecto independiente de aprendizaje, sin afiliación, patrocinio ni respaldo de BetPractice o Tano. La referencia es solo funcional: la interfaz, el código, los estilos y los recursos gráficos se desarrollaron de forma independiente; no se usan sus logotipos, imágenes, textos ni código.
 
+## Navegación actual
+
+Plataforma especializada en **Más de 0,5 goles al primer tiempo**. Pestañas: **1 GOL PRIMER TIEMPO** (antes «Pre partido»: tabla, ANALIZAR jornada, filtros por catálogo y presets SNIPER / 7 CRITERIOS), **TENDENCIAS** (últimos 10 partidos oficiales de local y visitante, general o misma competición), **Favoritos**, **Favoritos VIP** (favoritos marcados con ♛), **Backtesting**, **Perfil** (incluye Presets) y **Ajustes**. En vivo, Mis partidos, Explorador y Panel salieron de la navegación pero se conservan con sus datos (abren por enlace: `#/en-vivo`, `#/mis-partidos`, `#/explorar`, `#/dashboard`). Las secciones siguientes describen además esos módulos conservados.
+
 ## Módulos (Studio)
 
 | Módulo | Qué hace | Fuente |

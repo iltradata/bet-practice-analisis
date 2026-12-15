@@ -26,21 +26,23 @@ export const DEFAULT_STATS = ['goals_total', 'goals_ht'];
 
 export type StatValue = { home: number | null; away: number | null; avg: number | null; nHome: number; nAway: number };
 
-function mean(sample: HistMatch[], teamId: number, role: 'home' | 'away', stat: StatDef): { v: number | null; n: number } {
+function mean(sample: HistMatch[], teamId: number, role: 'home' | 'away', stat: StatDef): { v: number | null; n: number; sum: number } {
   let s = 0; let n = 0;
   for (const m of sample) {
     const v = stat.value?.(orient(m, teamId, role));
     if (v == null) continue;
     s += v; n++;
   }
-  return { v: n ? s / n : null, n };
+  return { v: n ? s / n : null, n, sum: s };
 }
 
 export function statFor(index: TeamIndex, homeId: number, awayId: number, t: number, season: number, sub: SubSample, stat: StatDef): StatValue {
   if (!stat.available) return { home: null, away: null, avg: null, nHome: 0, nAway: 0 };
   const h = mean(teamSample(index, homeId, sub.homeAs, sub.sample, t, season), homeId, 'home', stat);
   const a = mean(teamSample(index, awayId, sub.awayAs, sub.sample, t, season), awayId, 'away', stat);
-  const avg = h.v != null && a.v != null ? (h.v + a.v) / 2 : null;
+  // AVG combinado: todos los registros válidos de ambos equipos sobre el total de observaciones
+  // (no la media de las dos medias: con muestras distintas pesaría igual 3 partidos que 20).
+  const avg = h.n > 0 && a.n > 0 ? (h.sum + a.sum) / (h.n + a.n) : null;
   return { home: h.v, away: a.v, avg, nHome: h.n, nAway: a.n };
 }
 
@@ -135,6 +137,8 @@ export const CRITERIA: CriterionDef[] = [
 ];
 export type CriteriaSet = { id: string; name: string; active: boolean[]; minPct: number[] };
 export const STANDARD_CRITERIA: CriteriaSet = { id: 'standard', name: 'Escáner estándar', active: CRITERIA.map(() => true), minPct: CRITERIA.map(() => 70) };
+/** Perfil de siete criterios: los siete indicadores originales, activos y equiponderados (no exige siete aciertos). */
+export const SEVEN_CRITERIA: CriteriaSet = { id: 'seven', name: '7 CRITERIOS', active: CRITERIA.map(() => true), minPct: CRITERIA.map(() => 70) };
 
 export type CriterionResult = { key: string; label: string; n: number; hits: number; size: number; rate: number | null; pass: boolean | null; matches: HistMatch[] };
 export type CriteriaResult = { items: CriterionResult[]; avg: number | null; min: number | null; allPass: boolean };

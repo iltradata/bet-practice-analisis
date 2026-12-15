@@ -5,6 +5,7 @@ import type { Bet, BetStatus } from '../domain';
 import { DEFAULT_MARKETS, DEFAULT_PROFILE, type BacktestSystem, type RealOddsProfile } from './engine';
 import type { StudioFixture } from './data';
 import { STANDARD_CRITERIA, type CriteriaSet, type SubSample } from './prematch';
+import { seedPresets } from './filters';
 
 export type Range = { min: number | null; max: number | null };
 /** Perfil del usuario: reúne las muestras de cuota real, PPG, estadísticas y rachas, los criterios y sus favoritos. */
@@ -44,6 +45,14 @@ export type CouponPreset = {
   hideNoOdds?: boolean;
   ranges?: Record<string, Range>;
   allCriteria?: boolean;
+  /** Controles del catálogo que activa el preset (los rangos pueden quedar vacíos). */
+  active?: string[];
+  /** Selector «Llega a su racha máxima» por racha. */
+  atMax?: Record<string, 'none' | 'home' | 'away' | 'any'>;
+  /** Conjunto de criterios que usa el preset (p. ej. los siete del Escáner). */
+  criteriaId?: string;
+  /** Predeterminado (SNIPER, 7 CRITERIOS): se puede modificar y guardar, no borrar ni renombrar. */
+  builtin?: boolean;
 };
 export type SortKey = 'time' | 'prob' | 'value' | 'league' | 'ppg_home' | 'ppg_away' | 'fair' | 'book' | 'crit_avg' | 'crit_min';
 export type FavTeam = { id: number; name: string; logo: string | null; leagueId: number | null; season: number | null; league: string | null };
@@ -59,6 +68,8 @@ export type StudioSettings = {
   userProfiles: UserProfile[];
   activeUserId: string;
   criteriaSets: CriteriaSet[];
+  /** Último preset cargado en «1 GOL PRIMER TIEMPO». */
+  activePresetId?: string;
 };
 
 export const DEFAULT_SETTINGS: StudioSettings = {
@@ -115,7 +126,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     void (async () => {
-      const [settings, profiles, presets, systems, favFixtures, favTeams, bets] = await Promise.all([
+      // eslint-disable-next-line prefer-const
+      let [settings, profiles, presets, systems, favFixtures, favTeams, bets] = await Promise.all([
         getValue<Partial<StudioSettings>>('settings', 'studio', {}),
         getValue<RealOddsProfile[]>('settings', 'rqProfiles', []),
         getValue<CouponPreset[]>('presets', 'studio', []),
@@ -124,6 +136,10 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         getValue<FavTeam[]>('favorites', 'teams', []),
         getValue<Bet[]>('myMatches', 'bets', []),
       ]);
+      // Presets predeterminados: se agregan solo si faltan; nunca se sobrescriben los guardados.
+      const seeded = seedPresets(presets);
+      if (seeded.changed) void safeSetValue('presets', 'studio', seeded.presets);
+      presets = seeded.presets;
       setData({
         ready: true,
         settings: { ...DEFAULT_SETTINGS, ...settings },

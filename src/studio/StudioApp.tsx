@@ -15,28 +15,27 @@ const Backtesting = lazy(() => import('./pages/Backtesting').then(m => ({ defaul
 const Favorites = lazy(() => import('./pages/Favorites').then(m => ({ default: m.Favorites })));
 const MyBets = lazy(() => import('./pages/MyBets').then(m => ({ default: m.MyBets })));
 const Profile = lazy(() => import('./pages/Profile').then(m => ({ default: m.Profile })));
+const Trends = lazy(() => import('./pages/Trends').then(m => ({ default: m.Trends })));
 const SettingsPage = lazy(() => import('./pages/Settings').then(m => ({ default: m.SettingsPage })));
 const AccessAdmin = lazy(() => import('../access/AccessAdmin').then(m => ({ default: m.AccessAdmin })));
 
-/** Pestañas principales (las de trabajo diario primero; las herramientas propias después). */
+/** Pestañas principales: plataforma especializada en Más de 0,5 goles al primer tiempo. */
 export const NAV = [
-  { id: 'prepartido', label: 'Pre partido', icon: '' },
-  { id: 'en-vivo', label: 'En vivo', icon: 'live' },
+  { id: 'prepartido', label: '1 GOL PRIMER TIEMPO', icon: '' },
+  { id: 'tendencias', label: 'TENDENCIAS', icon: '' },
   { id: 'favoritos', label: 'Favoritos', icon: '⭐' },
-  { id: 'mis-partidos', label: 'Mis partidos', icon: '🎫' },
-  { id: 'explorar', label: 'Explorador', icon: '' },
+  { id: 'favoritos-vip', label: 'Favoritos VIP', icon: '♛' },
   { id: 'backtesting', label: 'Backtesting', icon: '' },
-  { id: 'dashboard', label: 'Panel', icon: '' },
   { id: 'perfil', label: 'Perfil', icon: '' },
 ] as const;
-const OTHER_PAGES = ['configuracion', 'cuota-real', 'accesos'];
+// Fuera de la navegación pero conservadas (sus datos —apuestas, favoritos, registros— no se borran): siguen abriendo por enlace.
+const OTHER_PAGES = ['configuracion', 'cuota-real', 'accesos', 'en-vivo', 'mis-partidos', 'explorar', 'dashboard'];
 
 function Shell({ access, apiBase }: { access: AccessContext; apiBase: string }) {
   const route = useRoute();
-  const { toast, ready, bets, user } = useStudio();
+  const { toast, ready, user } = useStudio();
   const known = NAV.some(n => n.id === route.page) || OTHER_PAGES.includes(route.page);
   const page = known ? route.page : 'prepartido';
-  const pending = bets.filter(b => (b.status ?? 'pending') === 'pending').length;
   useEffect(() => { document.title = `${NAV.find(n => n.id === page)?.label ?? 'Ajustes'} · BET PRACTICE ANÁLISIS`; }, [page]);
 
   return (
@@ -46,9 +45,8 @@ function Shell({ access, apiBase }: { access: AccessContext; apiBase: string }) 
         <nav className="bp-nav" aria-label="Secciones">
           {NAV.map(n => (
             <a key={n.id} href={`#/${n.id}`} className={`bp-pill ${page === n.id ? 'on' : ''}`} aria-current={page === n.id ? 'page' : undefined}>
-              {n.icon === 'live' ? <i className="bp-dot" aria-hidden="true" /> : n.icon ? <span aria-hidden="true">{n.icon}</span> : null}
+              {n.icon ? <span aria-hidden="true">{n.icon}</span> : null}
               {n.label}
-              {n.id === 'mis-partidos' && pending > 0 && <b className="cnt">{pending}</b>}
             </a>
           ))}
           {access.me.is_admin && <a href="#/accesos" className={`bp-pill ${page === 'accesos' ? 'on' : ''}`}>Accesos</a>}
@@ -73,6 +71,8 @@ function Shell({ access, apiBase }: { access: AccessContext; apiBase: string }) 
             {page === 'en-vivo' && <Live />}
             {page === 'backtesting' && <div className="bp-page"><Backtesting /></div>}
             {page === 'favoritos' && <Favorites />}
+            {page === 'favoritos-vip' && <Favorites vip />}
+            {page === 'tendencias' && <Trends route={route} />}
             {page === 'mis-partidos' && <div className="bp-page"><MyBets /></div>}
             {page === 'perfil' && <Profile />}
             {page === 'configuracion' && <div className="bp-page"><SettingsPage /></div>}

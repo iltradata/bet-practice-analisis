@@ -5,7 +5,8 @@ import { loadLeagues, type LeagueInfo } from '../data';
 import { DEFAULT_PROFILE, SAMPLE_LABELS, type RealOddsProfile, type SampleMode, type VenueSel } from '../engine';
 import { CRITERIA, STANDARD_CRITERIA, STATS, STREAK_KINDS, type CriteriaSet, type SubSample } from '../prematch';
 import { DEFAULT_USER_PROFILE, uid, useStudio, type UserProfile } from '../store';
-import { LeaguePicker, MarketSection, SearchList } from './PrePartido';
+import { LeaguePicker, MarketSection, PresetManager, SearchList } from './PrePartido';
+import { go } from '../ui';
 
 const SAMPLES: SampleMode[] = ['current', 'current_last', 'current_2last', 'last5', 'last8', 'last10', 'last15'];
 const SHORT_SAMPLE: Record<SampleMode, string> = {
@@ -24,7 +25,7 @@ function Box({ title, children, open = true }: { title: string; children: ReactN
 }
 
 export function Profile() {
-  const { settings, updateSettings, profiles, saveProfiles, notify } = useStudio();
+  const { settings, updateSettings, profiles, saveProfiles, notify, presets, savePresets } = useStudio();
   const users = settings.userProfiles?.length ? settings.userProfiles : [DEFAULT_USER_PROFILE];
   const sets = settings.criteriaSets?.length ? settings.criteriaSets : [STANDARD_CRITERIA];
   const [selId, setSelId] = useState(settings.activeUserId);
@@ -78,6 +79,10 @@ export function Profile() {
           <input value={newName} onChange={e => setNewName(e.target.value)} placeholder="Nombre del perfil nuevo" style={{ flex: 1, minWidth: 0 }} />
           <button type="button" className="bp-pill sm" disabled={!newName.trim()} onClick={create}>Crear</button>
         </div>
+        <h3 style={{ marginTop: 18 }}>Presets</h3>
+        <PresetManager presets={presets} savePresets={savePresets} currentId={settings.activePresetId ?? ''}
+          onLoad={p => updateSettings({ activePresetId: p.id })} />
+        <p className="bp-note">SNIPER y 7 CRITERIOS vienen predeterminados. Los filtros y rangos se editan y guardan desde <button type="button" className="bp-a" onClick={() => go('prepartido')}>1 GOL PRIMER TIEMPO</button> → Filtros → Guardar cambios.</p>
         <p className="bp-note" style={{ marginTop: 14 }}>El perfil activo decide la muestra de la cuota real, el PPG, las estadísticas, las rachas, los criterios y los mercados de «Mis mercados» en Pre partido.</p>
       </aside>
       <section className="bp-profile-main">

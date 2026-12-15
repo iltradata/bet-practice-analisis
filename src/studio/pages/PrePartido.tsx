@@ -10,12 +10,16 @@ import {
   type HistMatch, type MarketEstimate, type SampleMode, type TeamIndex,
 } from '../engine';
 import {
-  CRITERIA, STAT_BY_ID, STREAK_BY_ID, criteriaFor, marketOrDefault, ppgLevel, statFor, statLevel, streakFor,
+  STAT_BY_ID, STREAK_BY_ID, criteriaFor, marketOrDefault, ppgLevel, statFor, statLevel, streakFor,
   type CriteriaResult, type StatValue, type StreakValue,
-  STANDARD_CRITERIA, competitionSeasons,
+  SEVEN_CRITERIA, STANDARD_CRITERIA, competitionSeasons,
 } from '../prematch';
 import { ScannerPanel, competitionLabel, panelReducer, scannerStatus } from './ScannerPanel';
-import { uid, useStudio, type Range, type SortKey } from '../store';
+import { uid, useStudio, type CouponPreset, type Range, type SortKey } from '../store';
+import {
+  AT_MAX_LABELS, EMPTY_FILTERS, FILTER_GROUPS, SEVEN_CRITERIA_ID, SORT_OPTIONS, blankPreset, effectiveFilters, normalizeSort, passes, sameState, sortRows, stateOf, withState,
+  type AtMax, type FilterState,
+} from '../filters';
 import { BetDialog } from './shared';
 import { BOOK_OPTIONS, houseQuotes, isBookOption, pickQuote, valueVsFair, type House } from '../bookmakers';
 import { competitionEs, countryEs, countryMatches, searchCompetitions, type SearchItem } from '../competitions';
@@ -29,11 +33,6 @@ export const TABLE_STREAKS = ['ht_over0.5', 'ht_under0.5'];
 export const TABLE_HEADERS = ['Partido', 'Más de 0,5 HT', 'Goles tot.', 'Goles 1T', 'HT Over 0,5', 'HT Under 0,5', 'Criterios'];
 export const TABLE_COLS = 'var(--card-w, 250px) 150px 64px 64px 104px 104px 236px';
 
-const SORTS: { id: SortKey; label: string }[] = [
-  { id: 'time', label: 'Por hora' }, { id: 'league', label: 'Por liga' }, { id: 'ppg_home', label: 'PPG local' }, { id: 'ppg_away', label: 'PPG visitante' },
-  { id: 'value', label: 'Valor % (mayor primero)' }, { id: 'fair', label: 'Cuota real (menor primero)' }, { id: 'book', label: 'Cuota de la casa (mayor primero)' },
-  { id: 'crit_avg', label: 'Criterios: promedio descriptivo (mayor primero)' }, { id: 'crit_min', label: 'Criterios: criterio más bajo (mayor primero)' },
-];
 type StatusTab = 'all' | 'fav' | 'pending' | 'live' | 'finished';
 
 type Row = {
@@ -49,12 +48,18 @@ type Row = {
 
 const widest = (modes: SampleMode[]): SampleMode => (modes.includes('current_2last') ? 'current_2last' : 'current_last');
 
+/** Une entradas nuevas sin crear otro Map si nada cambió (evita volver a renderizar en bucle). */
+export function mergeMap<K, V>(prev: Map<K, V>, add: Map<K, V>): Map<K, V> {
+  let next: Map<K, V> | null = null;
+  for (const [k, v] of add) if (prev.get(k) !== v) (next ??= new Map(prev)).set(k, v);
+  return next ?? prev;
+}
+
 const pctClass = (v: number | null) => (v == null ? '' : v >= 0.7 ? 'g' : v >= 0.6 ? 'o' : 'r');
-const inRange = (v: number | null | undefined, r: Range | undefined) => !r || ((r.min == null || (v != null && v >= r.min)) && (r.max == null || (v != null && v <= r.max)));
 
 export function PrePartido({ route }: { route: Route }) {
   const studio = useStudio();
-  const { settings, updateSettings, profile, user, criteria, presets, savePresets, favFixtures, toggleFavFixture, notify } = studio;
+  const { settings, updateSettings, profile, user, criteria, presets, savePresets, favFixtures, toggleFavFixture, replaceAll, notify } = studio;
   const [date, setDate] = useState(route.query.get('date') ?? dateKey());
   const [refresh, setRefresh] = useState(0);
   const fx = useFixtures(date, refresh);
@@ -63,13 +68,12 @@ export function PrePartido({ route }: { route: Route }) {
   const [countryQ, setCountryQ] = useState('');
   const [countries, setCountries] = useState<string[]>([]);
   const [leagues, setLeagues] = useState<number[]>([]);
-  const [stats, setStats] = useState<string[]>([]);
-  const [streaks, setStreaks] = useState<string[]>([]);
   const [book, setBook] = useState<string>('best');
   const [hideNoOdds, setHideNoOdds] = useState(false);
   const [sort, setSort] = useState<SortKey>('time');
-  const [ranges, setRanges] = useState<Record<string, Range>>({});
-  const [allCriteria, setAllCriteria] = useState(false);
+  const [filters, setFilters] = useState<FilterState>(EMPTY_FILTERS);
+  const [presetId, setPresetId] = useState('');
+  const currentPreset = presets.find(p => p.id === presetId) ?? null;
   const [calcVisible, setCalcVisible] = useState(false);
   const STEP = Math.max(10, settings.pageSize || 40);
   const [limit, setLimit] = useState(STEP);
@@ -81,7 +85,8 @@ export function PrePartido({ route }: { route: Route }) {
   const kindOf = useCallback((id: number | null | undefined): CompetitionKind => (id != null ? leagueKinds.get(id) ?? 'league' : 'league'), [leagueKinds]);
   const [modal, setModal] = useState<{ kind: 'matches' | 'sample'; fx: StudioFixture } | null>(null);
   const [panel, dispatchPanel] = useReducer(panelReducer, { open: false, fixtureId: null });
-  const critSet = criteria ?? STANDARD_CRITERIA;
+  // 7 CRITERIOS usa el perfil de siete criterios equiponderados; el resto, los criterios del perfil del usuario.
+  const critSet = currentPreset?.criteriaId === SEVEN_CRITERIA_ID ? SEVEN_CRITERIA : criteria ?? STANDARD_CRITERIA;
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [betFor, setBetFor] = useState<StudioFixture | null>(null);
   const [sideOpen, setSideOpen] = useState(false);
@@ -90,8 +95,24 @@ export function PrePartido({ route }: { route: Route }) {
   const shownStats = TABLE_STATS;
   const shownStreaks = TABLE_STREAKS;
   const favIds = useMemo(() => new Set(favFixtures.map(f => f.id)), [favFixtures]);
+  const vipIds = useMemo(() => new Set(favFixtures.filter(f => f.pick?.vip).map(f => f.id)), [favFixtures]);
+  /** ♛ VIP: si ya es favorito cambia la marca (sin borrarlo); si no, lo guarda como favorito VIP con la cuota del momento. */
+  const toggleVip = useCallback((f: StudioFixture) => {
+    const saved = favFixtures.find(x => x.id === f.id);
+    if (saved) {
+      const vip = !saved.pick?.vip;
+      const pick = saved.pick ?? { marketId: TABLE_MARKET, odd: null, bookmaker: null, strategy: user.name, savedAt: new Date().toISOString() };
+      void replaceAll({ favFixtures: favFixtures.map(x => (x.id === f.id ? { ...x, pick: { ...pick, vip } } : x)) });
+      notify(vip ? 'Agregado a Favoritos VIP' : 'Quitado de Favoritos VIP (sigue en Favoritos)');
+      return;
+    }
+    const m = MARKET_BY_ID.get(TABLE_MARKET);
+    const b = m ? pickQuote(houseQuotes(odds.get(f.id), m), book) : null;
+    toggleFavFixture({ ...f, pick: { marketId: TABLE_MARKET, odd: b?.odd ?? null, bookmaker: b?.house.label ?? null, strategy: user.name, savedAt: new Date().toISOString(), vip: true } });
+    notify('Agregado a Favoritos VIP');
+  }, [favFixtures, replaceAll, toggleFavFixture, notify, user.name, odds, book]);
 
-  useEffect(() => { setLimit(STEP); }, [date, tab, countries, leagues, ranges, sort, STEP]);
+  useEffect(() => { setLimit(STEP); }, [date, tab, countries, leagues, filters, sort, STEP]);
   useEffect(() => { setCalcVisible(false); }, [date]);
 
   // ---------- conteos ----------
@@ -185,8 +206,8 @@ export function PrePartido({ route }: { route: Route }) {
       const o = cachedOdds(f.id); if (o) next.set(f.id, o);
       const a = cachedScanner(f.id); if (a) nextScan.set(f.id, a);
     }
-    if (next.size) setOdds(prev => new Map([...prev, ...next]));
-    if (nextScan.size) setScan(prev => new Map([...prev, ...nextScan]));
+    if (next.size) setOdds(prev => mergeMap(prev, next));
+    if (nextScan.size) setScan(prev => mergeMap(prev, nextScan));
   }, [scope]);
 
   const rows = useMemo(() => {
@@ -231,56 +252,21 @@ export function PrePartido({ route }: { route: Route }) {
   const scannerOf = (fid: number) => { const a = scan.get(fid); return a === 'error' ? 'error' as const : a ?? null; };
 
   // ---------- filtros de rango y orden ----------
-  const activeRanges = Object.entries(ranges).filter(([, r]) => r.min != null || r.max != null);
-  const filtering = activeRanges.length > 0 || allCriteria || hideNoOdds;
+  const effective = effectiveFilters(filters);
+  const filtering = effective.length > 0 || hideNoOdds;
   const list = useMemo(() => {
     let out = base.map(f => rows.get(f.id)!).filter(Boolean);
     if (filtering) {
       out = out.filter(r => {
-        if (hideNoOdds && !bestFor(r.fx.id, main)) return false;
-        if (activeRanges.length === 0 && !allCriteria) return true;
-        if (!r.ready) return false;
-        for (const [key, rg] of activeRanges) {
-          const [kind, id, side] = key.split(':');
-          let v: number | null | undefined = null;
-          if (kind === 'm') {
-            const e = r.est.get(id);
-            const b = bestFor(r.fx.id, id);
-            v = side === 'fair' ? e?.fair : side === 'book' ? b?.odd : valueVsFair(b?.odd, e?.fair);
-          } else if (kind === 's') {
-            const s = r.stats.get(id); v = side === 'home' ? s?.home : side === 'away' ? s?.away : s?.avg;
-          } else if (kind === 'k') {
-            const s = r.streaks.get(id); v = side === 'home' ? s?.home.current : s?.away.current;
-          } else if (kind === 'v') {
-            v = id === 'ppg_home' ? r.ppgH : id === 'ppg_away' ? r.ppgA : r.est.get(main)?.n;
-          } else if (kind === 'c') {
-            v = id === 'avg' ? (r.crit?.avg ?? null) : (r.crit?.min ?? null);
-            if (v != null) v *= 100;
-          }
-          if (!inRange(v, rg)) return false;
-        }
-        if (allCriteria && !r.crit?.allPass) return false;
-        return true;
+        const b = bestFor(r.fx.id, main);
+        if (hideNoOdds && !b) return false;
+        const e = r.est.get(main);
+        return passes({ ready: r.ready, fair: e?.fair, book: b?.odd, value: valueVsFair(b?.odd, e?.fair), stats: r.stats, streaks: r.streaks, crit: r.crit }, filters);
       });
     }
-    const key = (r: Row): number => {
-      const e = r.est.get(main);
-      const b = bestFor(r.fx.id, main);
-      switch (sort) {
-        case 'ppg_home': return -(r.ppgH ?? -9);
-        case 'ppg_away': return -(r.ppgA ?? -9);
-        case 'value': return -(valueVsFair(b?.odd, e?.fair) ?? -999);
-        case 'fair': return e?.fair ?? 999;
-        case 'book': return -(b?.odd ?? -9);
-        case 'crit_avg': return -(r.crit?.avg ?? -1);
-        case 'crit_min': return -(r.crit?.min ?? -1);
-        default: return 0;
-      }
-    };
-    if (sort === 'league') out.sort((a, b) => `${a.fx.country}${a.fx.competition}`.localeCompare(`${b.fx.country}${b.fx.competition}`));
-    else if (sort !== 'time') out.sort((a, b) => key(a) - key(b));
-    return out;
-  }, [base, rows, filtering, hideNoOdds, activeRanges, allCriteria, bestFor, main, sort]);
+    // Orden: descendente en las opciones «mayor primero»; sin dato al final; empates por horario.
+    return sortRows(out, sort, r => Date.parse(r.fx.date), (r, s) => (s === 'book' ? bestFor(r.fx.id, main)?.odd : s === 'fair' ? r.est.get(main)?.fair : s === 'crit_avg' ? r.crit?.avg : null));
+  }, [base, rows, filtering, hideNoOdds, filters, bestFor, main, sort]);
 
   const visible = list.slice(0, limit);
   const totalLeagues = useMemo(() => new Set(fx.items.map(f => f.league_id)).size, [fx.items]);
@@ -299,8 +285,8 @@ export function PrePartido({ route }: { route: Route }) {
     const ids = fx.items.map(f => f.id);
     if (!ids.length) return;
     let alive = true;
-    void restoreScanners(ids).then(m => { if (alive && m.size) setScan(prev => new Map([...prev, ...m])); });
-    void restoreOdds(ids).then(m => { if (alive && m.size) setOdds(prev => new Map([...prev, ...m])); });
+    void restoreScanners(ids).then(m => { if (alive && m.size) setScan(prev => mergeMap(prev, m)); });
+    void restoreOdds(ids).then(m => { if (alive && m.size) setOdds(prev => mergeMap(prev, m)); });
     return () => { alive = false; };
   }, [fx.items]);
   const plan = useMemo(() => planDay(
@@ -316,17 +302,17 @@ export function PrePartido({ route }: { route: Route }) {
       if (ctrl.signal.aborted && dayAbort.current !== ctrl) return;
       setDay(p);
       setScan(prev => {
-        const next = new Map(prev);
+        const add = new Map<number, RealAnalysis | 'error'>();
         for (const [id, st] of p.scan) {
-          if (st === 'error') { if (!next.has(id)) next.set(id, 'error'); continue; }
-          if (st !== 'pending') { const a = cachedScanner(id); if (a) next.set(id, a); }
+          if (st === 'error') { if (!prev.has(id)) add.set(id, 'error'); continue; }
+          if (st !== 'pending') { const a = cachedScanner(id); if (a) add.set(id, a); }
         }
-        return next;
+        return mergeMap(prev, add);
       });
       setOdds(prev => {
-        const next = new Map(prev);
-        for (const [id, st] of p.odds) if (st === 'ok' || st === 'empty') { const o = cachedOdds(id); if (o) next.set(id, o); }
-        return next;
+        const add = new Map<number, RealOdds>();
+        for (const [id, st] of p.odds) if (st === 'ok' || st === 'empty') { const o = cachedOdds(id); if (o) add.set(id, o); }
+        return mergeMap(prev, add);
       });
     });
     if (dayAbort.current === ctrl) dayAbort.current = null;
@@ -341,25 +327,23 @@ export function PrePartido({ route }: { route: Route }) {
   }
 
   // ---------- presets ----------
-  const [presetId, setPresetId] = useState('');
-  const [presetName, setPresetName] = useState('');
-  function savePreset() {
-    const name = presetName.trim();
-    if (!name) return;
-    savePresets([...presets, {
-      id: uid(), name, markets, leagues, statFilters: [], minValue: null, sort, createdAt: new Date().toISOString(),
-      stats, streaks, book, hideNoOdds, ranges, allCriteria,
-    }]);
-    setPresetName('');
-    notify(`Preset «${name}» guardado`);
-  }
-  function loadPreset() {
-    const p = presets.find(x => x.id === presetId);
-    if (!p) return;
-    setLeagues(p.leagues); setSort(p.sort); setStats(p.stats ?? []); setStreaks(p.streaks ?? []);
-    setBook(isBookOption(p.book) ? p.book : 'best'); setHideNoOdds(!!p.hideNoOdds); setRanges(p.ranges ?? {}); setAllCriteria(!!p.allCriteria);
-    notify(`Preset «${p.name}» cargado`);
-  }
+  const snapshot = useCallback(() => ({ filters, sort, book, hideNoOdds }), [filters, sort, book, hideNoOdds]);
+  const applyPreset = useCallback((p: CouponPreset, quiet = false) => {
+    setFilters(stateOf(p)); setSort(normalizeSort(p.sort)); setBook(isBookOption(p.book) ? p.book : 'best'); setHideNoOdds(!!p.hideNoOdds);
+    setLeagues(p.leagues ?? []); setPresetId(p.id);
+    if (settings.activePresetId !== p.id) updateSettings({ activePresetId: p.id });
+    if (!quiet) notify(`Preset «${p.name}» cargado`);
+  }, [settings.activePresetId, updateSettings, notify]);
+  // Al abrir: el último preset usado (o SNIPER), tal como está guardado.
+  const restored = useRef(false);
+  useEffect(() => {
+    if (restored.current || !presets.length) return;
+    restored.current = true;
+    const p = presets.find(x => x.id === settings.activePresetId) ?? presets.find(x => x.builtin) ?? null;
+    if (p) applyPreset(p, true);
+  }, [presets, settings.activePresetId, applyPreset]);
+  const presetDirty = !!currentPreset && (!sameState(stateOf(currentPreset), filters) || normalizeSort(currentPreset.sort) !== sort
+    || (isBookOption(currentPreset.book) ? currentPreset.book : 'best') !== book || !!currentPreset.hideNoOdds !== hideNoOdds);
 
   // ---------- columnas ----------
   const cols = TABLE_COLS;
@@ -384,7 +368,7 @@ export function PrePartido({ route }: { route: Route }) {
       </Section>
       <Section title="Ordenar" open>
         <select className="full" value={sort} onChange={e => setSort(e.target.value as SortKey)} aria-label="Ordenar">
-          {SORTS.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
+          {SORT_OPTIONS.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
         </select>
       </Section>
       <Section title="Perfil" open>
@@ -396,22 +380,10 @@ export function PrePartido({ route }: { route: Route }) {
         </select>
         <p className="bp-note">Cuota real: {SAMPLE_LABELS[profile.sample]} · {profile.homeAs === 'both' && profile.awayAs === 'both' ? 'Ambos' : 'Local/Visitante'} · <button type="button" className="bp-a" onClick={() => go('perfil')}>editar</button></p>
       </Section>
-      <Section title="Presets">
-        <select className="full" value={presetId} onChange={e => setPresetId(e.target.value)} aria-label="Preset">
-          <option value="">— elegir —</option>
-          {presets.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-        </select>
-        <div className="bp-row" style={{ margin: '6px 0' }}>
-          <button type="button" className="bp-pill sm" disabled={!presetId} onClick={loadPreset}>Cargar</button>
-          <button type="button" className="bp-pill sm" disabled={!presetId} aria-label="Borrar preset"
-            onClick={() => { savePresets(presets.filter(p => p.id !== presetId)); setPresetId(''); }}>🗑</button>
-        </div>
-        <div className="bp-row">
-          <input value={presetName} onChange={e => setPresetName(e.target.value)} placeholder="Nombre del preset" style={{ flex: 1, minWidth: 0 }} />
-          <button type="button" className="bp-pill sm" disabled={!presetName.trim()} onClick={savePreset}>Guardar</button>
-        </div>
+      <Section title="Preset" open count={undefined}>
+        <PresetManager presets={presets} savePresets={savePresets} currentId={presetId} onLoad={p => applyPreset(p)} snapshot={snapshot} dirty={presetDirty} />
       </Section>
-      <button type="button" className="bp-addfilters" onClick={() => setFiltersOpen(true)}>＋ Añadir filtros{activeRanges.length || allCriteria ? ` (${activeRanges.length + (allCriteria ? 1 : 0)})` : ''}</button>
+      <button type="button" className="bp-addfilters" onClick={() => setFiltersOpen(true)}>＋ Filtros{filters.active.length ? ` · ${filters.active.length} activos${effective.length ? `, ${effective.length} con límite` : ''}` : ''}</button>
     </aside>
   );
 
@@ -482,10 +454,10 @@ export function PrePartido({ route }: { route: Route }) {
               {!fx.loading && !list.length && <p className="bp-muted" style={{ padding: 16 }}>No hay partidos con estos filtros.</p>}
               {visible.map(r => (
                 <MatchRow key={r.fx.id} r={r} cols={cols} markets={markets} stats={shownStats} streaks={shownStreaks}
-                  fav={favIds.has(r.fx.id)} onFav={() => { const b = bestFor(r.fx.id, main); toggleFavFixture({ ...r.fx, pick: { marketId: main, odd: b?.odd ?? null, bookmaker: b?.house.label ?? null, strategy: user.name, savedAt: new Date().toISOString() } }); }} best={bestFor} scanner={scannerOf(r.fx.id)} onScanner={() => dispatchPanel({ type: 'open', fixtureId: r.fx.id })}
+                  fav={favIds.has(r.fx.id)} vip={vipIds.has(r.fx.id)} onVip={() => toggleVip(r.fx)} onFav={() => { const b = bestFor(r.fx.id, main); toggleFavFixture({ ...r.fx, pick: { marketId: main, odd: b?.odd ?? null, bookmaker: b?.house.label ?? null, strategy: user.name, savedAt: new Date().toISOString() } }); }} best={bestFor} scanner={scannerOf(r.fx.id)} onScanner={() => dispatchPanel({ type: 'open', fixtureId: r.fx.id })}
                   inScope={scope.some(s => s.id === r.fx.id)} pending={hist.pending > 0}
                   onMatches={() => setModal({ kind: 'matches', fx: r.fx })} onSample={() => setModal({ kind: 'sample', fx: r.fx })}
-                  onOpen={() => go(`explorar/partido/${date}/${r.fx.id}`)} onBet={() => setBetFor(r.fx)}
+                  onOpen={() => go(`tendencias?date=${date}&fixture=${r.fx.id}`)} onBet={() => setBetFor(r.fx)}
                   show={{ ppg: settings.showPpg, book: settings.showBook, value: settings.showValue }} houseName={book === 'best' ? null : BOOK_OPTIONS.find(o => o.id === book)?.label ?? null} oddsLoaded={odds.has(r.fx.id)} />
               ))}
             </div>
@@ -509,8 +481,8 @@ export function PrePartido({ route }: { route: Route }) {
       {modal?.kind === 'matches' && <MatchesModal fx={modal.fx} index={indexFor(modal.fx)} markets={markets} onClose={() => setModal(null)} profileSample={profile} />}
       {modal?.kind === 'sample' && <SampleModal fx={modal.fx} index={indexFor(modal.fx)} markets={markets} onClose={() => setModal(null)} />}
       {filtersOpen && (
-        <FiltersModal markets={markets} stats={shownStats} streaks={shownStreaks} ranges={ranges} allCriteria={allCriteria} hasCriteria
-          onApply={(r, all) => { setRanges(r); setAllCriteria(all); setFiltersOpen(false); if (!chosen && !calcVisible && Object.keys(r).length) setCalcVisible(true); }}
+        <FiltersModal filters={filters}
+          onApply={f => { setFilters(f); setFiltersOpen(false); if (!chosen && !calcVisible && effectiveFilters(f).length) setCalcVisible(true); }}
           onClose={() => setFiltersOpen(false)} />
       )}
       {betFor && <BetDialog fixture={betFor} odds={odds.get(betFor.id) ?? null} defaultMarket={main} onClose={() => setBetFor(null)} />}
@@ -675,11 +647,11 @@ export function SearchList({ items, selected, onToggle }: { items: { id: string;
   );
 }
 
-function MatchRow({ r, cols, markets, stats, streaks, fav, onFav, best, scanner, onScanner, inScope, pending, onMatches, onSample, onOpen, onBet, show, houseName, oddsLoaded }: {
-  show: { ppg: boolean; book: boolean; value: boolean }; r: Row; cols: string; markets: string[]; stats: string[]; streaks: string[]; fav: boolean; onFav: () => void;
+function MatchRow({ r, cols, markets, stats, streaks, fav, onFav, vip, onVip, best, scanner, onScanner, inScope, pending, onMatches, onSample, onOpen, show, houseName, oddsLoaded }: {
+  show: { ppg: boolean; book: boolean; value: boolean }; r: Row; cols: string; markets: string[]; stats: string[]; streaks: string[]; fav: boolean; onFav: () => void; vip: boolean; onVip: () => void;
   scanner: RealAnalysis | 'error' | null; onScanner: () => void;
   best: (fid: number, marketId: string) => { house: House; odd: number } | null; inScope: boolean; pending: boolean;
-  onMatches: () => void; onSample: () => void; onOpen: () => void; onBet: () => void; houseName: string | null; oddsLoaded: boolean;
+  onMatches: () => void; onSample: () => void; onOpen: () => void; onBet?: () => void; houseName: string | null; oddsLoaded: boolean;
 }) {
   const f = r.fx;
   const k = statusKind(f.status.short);
@@ -694,6 +666,7 @@ function MatchRow({ r, cols, markets, stats, streaks, fav, onFav, best, scanner,
           {f.country_flag && <img src={f.country_flag} alt="" loading="lazy" />}
           <span className="lg" title={`${compEs} · ${countryEs(f.country)}`}>{compEs}</span>
           <button type="button" className={`bp-star ${fav ? 'on' : ''}`} aria-label={fav ? 'Quitar de favoritos' : 'Agregar a favoritos'} onClick={e => { e.stopPropagation(); onFav(); }}>{fav ? '★' : '☆'}</button>
+          <button type="button" className={`bp-star vip ${vip ? 'on' : ''}`} aria-label={vip ? 'Quitar de Favoritos VIP' : 'Agregar a Favoritos VIP'} title={vip ? 'Quitar de Favoritos VIP' : 'Agregar a Favoritos VIP'} onClick={e => { e.stopPropagation(); onVip(); }}>♛</button>
           <span className={`bp-time ${k === 'live' ? 'live' : k === 'finished' ? 'fin' : OTHER_STATUS[f.status.short] ? 'other' : ''}`} title="Hora de Colombia">{time}</span>
         </div>
         <div className="bp-team"><Logo src={f.home_team.logo} alt="" size={16} /><span title={f.home_team.name}>{f.home_team.name}</span>{show.ppg && <b className={`bp-ppg ${r.ppgH == null ? 'na' : ppgLevel(r.ppgH)}`} title="PPG (puntos por partido)">{r.ppgH == null ? '—' : r.ppgH.toFixed(2)}</b>}</div>
@@ -758,7 +731,6 @@ function MatchRow({ r, cols, markets, stats, streaks, fav, onFav, best, scanner,
           <div className="bp-crit-act">
             <button type="button" className="bp-pill sm" onClick={onMatches} disabled={!r.ready} aria-label="Partidos jugados de cada equipo">Partidos</button>
             <button type="button" className="bp-pill sm" onClick={onSample} disabled={!r.ready} aria-label="Partidos usados en la cuota real">Muestra</button>
-            <button type="button" className="bp-pill sm" onClick={onBet} aria-label="Registrar en Mis partidos" title="Registrar en Mis partidos">🎫</button>
           </div>
         </div>
         );
@@ -917,60 +889,121 @@ function RangeRow({ label, k, draft, set }: { label: string; k: string; draft: R
   );
 }
 
-function FiltersModal({ markets, stats, streaks, ranges, allCriteria, hasCriteria, onApply, onClose }: {
-  markets: string[]; stats: string[]; streaks: string[]; ranges: Record<string, Range>; allCriteria: boolean; hasCriteria: boolean;
-  onApply: (r: Record<string, Range>, all: boolean) => void; onClose: () => void;
-}) {
-  const [tab, setTab] = useState<'m' | 's' | 'k' | 'v' | 'c'>('m');
-  const [draft, setDraft] = useState<Record<string, Range>>(ranges);
-  const [all, setAll] = useState(allCriteria);
-  const set = (k: string, r: Range) => setDraft(d => ({ ...d, [k]: r }));
-  const clean = () => Object.fromEntries(Object.entries(draft).filter(([, r]) => (r.min != null && Number.isFinite(r.min)) || (r.max != null && Number.isFinite(r.max))));
+/** Catálogo único de filtros: cada control se activa o no; los rangos pueden quedar vacíos (no filtran). */
+function FiltersModal({ filters, onApply, onClose }: { filters: FilterState; onApply: (f: FilterState) => void; onClose: () => void }) {
+  const tabs = [...new Set(FILTER_GROUPS.map(g => g.tab))];
+  const [tab, setTab] = useState(tabs[0]);
+  const [draft, setDraft] = useState<FilterState>(filters);
+  const on = (k: string) => draft.active.includes(k);
+  const activate = (k: string, v: boolean) => setDraft(d => ({ ...d, active: v ? [...new Set([...d.active, k])] : d.active.filter(x => x !== k) }));
+  const setRange = (k: string, r: Range) => setDraft(d => ({ ...d, ranges: { ...d.ranges, [k]: r }, active: [...new Set([...d.active, k])] }));
+  const count = (t: string) => FILTER_GROUPS.filter(g => g.tab === t).flatMap(g => g.items).filter(i => on(i.key)).length;
   return (
-    <BpModal title="Añadir filtros" onClose={onClose}
-      foot={<><button type="button" className="bp-a" style={{ color: 'var(--muted)' }} onClick={() => { setDraft({}); setAll(false); }}>Quitar todos</button>
-        <button type="button" className="bp-pill on" onClick={() => onApply(clean(), all)}>Aplicar</button></>}>
-      <p className="bp-note" style={{ marginTop: 0 }}>Cada filtro es un rango «de … a …» (podés dejar un extremo vacío). Se muestran solo los partidos que cumplen todos.</p>
+    <BpModal title="Filtros" onClose={onClose}
+      foot={<><button type="button" className="bp-a" style={{ color: 'var(--muted)' }} onClick={() => setDraft(d => ({ ...d, ranges: {}, allCriteria: false, atMax: {} }))}>Vaciar rangos</button>
+        <button type="button" className="bp-a" style={{ color: 'var(--muted)' }} onClick={() => setDraft({ ...EMPTY_FILTERS })}>Desactivar todos</button>
+        <button type="button" className="bp-pill on" onClick={() => onApply(draft)}>Aplicar</button></>}>
+      <p className="bp-note" style={{ marginTop: 0 }}>Marcá los controles a usar. Cada rango es «de … a …»; un extremo o ambos vacíos no restringen. Se muestran los partidos que cumplen todos los filtros con límite.</p>
       <div className="bp-row" style={{ flexWrap: 'wrap', margin: '8px 0' }}>
-        {([['m', 'Mercado'], ['s', 'Estadísticas'], ['k', 'Rachas'], ['v', 'Varios'], ['c', 'Criterios']] as const).map(([id, label]) => (
-          <button type="button" key={id} className={`bp-pill sm ${tab === id ? 'on' : ''}`} onClick={() => setTab(id)}>{label}</button>
-        ))}
+        {tabs.map(t => <button type="button" key={t} className={`bp-pill sm ${tab === t ? 'on' : ''}`} onClick={() => setTab(t)}>{t}{count(t) ? ` (${count(t)})` : ''}</button>)}
       </div>
-      {tab === 'm' && markets.map(id => (
-        <fieldset key={id} className="bp-fieldset"><legend>{MARKET_BY_ID.get(id)?.label}</legend>
-          <RangeRow label="Cuota real" k={`m:${id}:fair`} draft={draft} set={set} />
-          <RangeRow label="Cuota casa" k={`m:${id}:book`} draft={draft} set={set} />
-          <RangeRow label="Valor %" k={`m:${id}:value`} draft={draft} set={set} />
+      {FILTER_GROUPS.filter(g => g.tab === tab).map(g => (
+        <fieldset key={g.title} className="bp-fieldset"><legend>{g.title}</legend>
+          {g.items.map(it => (
+            <div key={it.key} className={`bp-frow ${on(it.key) ? '' : 'off'}`} title={it.hint}>
+              <input type="checkbox" checked={on(it.key)} onChange={e => activate(it.key, e.target.checked)} aria-label={`Activar ${it.label}`} />
+              {it.kind === 'range' && <RangeRow label={it.label} k={it.key} draft={draft.ranges} set={setRange} />}
+              {it.kind === 'check' && (
+                <label className="bp-row" style={{ fontSize: 12 }}><input type="checkbox" checked={draft.allCriteria} onChange={e => { setDraft(d => ({ ...d, allCriteria: e.target.checked })); if (e.target.checked) activate(it.key, true); }} /> {it.label}</label>
+              )}
+              {it.kind === 'atmax' && (
+                <label className="bp-range" style={{ gridTemplateColumns: '1fr auto' }}>
+                  <span style={{ textAlign: 'left', color: 'var(--text)', fontSize: 12 }}>{it.label}</span>
+                  <select value={draft.atMax[it.key] ?? 'none'} aria-label={it.label} onChange={e => { const v = e.target.value as AtMax; setDraft(d => ({ ...d, atMax: { ...d.atMax, [it.key]: v } })); if (v !== 'none') activate(it.key, true); }}>
+                    {(Object.keys(AT_MAX_LABELS) as AtMax[]).map(o => <option key={o} value={o}>{AT_MAX_LABELS[o]}</option>)}
+                  </select>
+                </label>
+              )}
+            </div>
+          ))}
         </fieldset>
       ))}
-      {tab === 's' && stats.map(id => (
-        <fieldset key={id} className="bp-fieldset"><legend>{STAT_BY_ID.get(id)?.label}</legend>
-          <RangeRow label="Local" k={`s:${id}:home`} draft={draft} set={set} />
-          <RangeRow label="Visitante" k={`s:${id}:away`} draft={draft} set={set} />
-          <RangeRow label="Promedio Ø" k={`s:${id}:avg`} draft={draft} set={set} />
-        </fieldset>
-      ))}
-      {tab === 'k' && streaks.map(id => (
-        <fieldset key={id} className="bp-fieldset"><legend>{STREAK_BY_ID.get(id)?.label} · racha actual</legend>
-          <RangeRow label="Local" k={`k:${id}:home`} draft={draft} set={set} />
-          <RangeRow label="Visitante" k={`k:${id}:away`} draft={draft} set={set} />
-        </fieldset>
-      ))}
-      {tab === 'v' && (
-        <fieldset className="bp-fieldset"><legend>Varios</legend>
-          <RangeRow label="PPG local" k="v:ppg_home" draft={draft} set={set} />
-          <RangeRow label="PPG visitante" k="v:ppg_away" draft={draft} set={set} />
-          <RangeRow label="Muestra cuota real (n)" k="v:sample" draft={draft} set={set} />
-        </fieldset>
-      )}
-      {tab === 'c' && (hasCriteria ? (
-        <fieldset className="bp-fieldset"><legend>Criterios (método Escáner, solo liga)</legend>
-          <p className="bp-note">Se calculan sobre el mercado principal con los criterios del perfil ({CRITERIA.length} tramos; se editan en Perfil → Criterios). El promedio descriptivo es la media de los % de los criterios activos; no es una probabilidad.</p>
-          <label className="bp-row" style={{ fontSize: 12.5, margin: '6px 0' }}><input type="checkbox" checked={all} onChange={e => setAll(e.target.checked)} /> Cumple todos los criterios activos</label>
-          <RangeRow label="Promedio descriptivo %" k="c:avg" draft={draft} set={set} />
-          <RangeRow label="Criterio más bajo %" k="c:min" draft={draft} set={set} />
-        </fieldset>
-      ) : <p className="bp-note">El perfil activo no usa criterios.</p>)}
+      {tab === 'Criterios' && <p className="bp-note">Siete indicadores originales del Escáner calculados con la competición del partido; el promedio descriptivo es equiponderado y no es una probabilidad.</p>}
     </BpModal>
+  );
+}
+
+/** Gestión de presets: cargar, guardar cambios, guardar como nuevo, crear, renombrar, duplicar y eliminar. */
+export function PresetManager({ presets, savePresets, currentId, onLoad, snapshot, dirty }: {
+  presets: CouponPreset[]; savePresets: (p: CouponPreset[]) => void; currentId: string; onLoad: (p: CouponPreset) => void;
+  snapshot?: () => { filters: FilterState; sort: SortKey; book: string; hideNoOdds: boolean }; dirty?: boolean;
+}) {
+  const { notify } = useStudio();
+  const [name, setName] = useState('');
+  const [confirmDel, setConfirmDel] = useState(false);
+  const cur = presets.find(p => p.id === currentId) ?? null;
+  const ordered = [...presets.filter(p => p.builtin), ...presets.filter(p => !p.builtin)];
+  const clash = (n: string, except?: string) => presets.some(p => p.id !== except && p.name.trim().toLowerCase() === n.trim().toLowerCase());
+  const nm = name.trim();
+  function add(p: CouponPreset, msg: string) { savePresets([...presets, p]); onLoad(p); setName(''); notify(msg); }
+  function saveChanges() {
+    if (!cur || !snapshot) return;
+    const s = snapshot();
+    savePresets(presets.map(p => (p.id === cur.id ? withState(p, s.filters, s) : p)));
+    notify(`Preset «${cur.name}» actualizado`);
+  }
+  function saveAs() {
+    if (!nm || !snapshot) return;
+    if (clash(nm)) { notify(`Ya existe un preset «${nm}».`, 'error'); return; }
+    const s = snapshot();
+    const base = { ...(cur ?? blankPreset('', nm)), id: uid(), name: nm, builtin: false, createdAt: new Date().toISOString() };
+    add(withState(base, s.filters, s), `Preset «${nm}» creado`);
+  }
+  function create() {
+    if (!nm) return;
+    if (clash(nm)) { notify(`Ya existe un preset «${nm}».`, 'error'); return; }
+    add(blankPreset(uid(), nm), `Preset «${nm}» creado (sin filtros activos)`);
+  }
+  function rename() {
+    if (!cur || cur.builtin || !nm) return;
+    if (clash(nm, cur.id)) { notify(`Ya existe un preset «${nm}».`, 'error'); return; }
+    savePresets(presets.map(p => (p.id === cur.id ? { ...p, name: nm } : p))); setName(''); notify(`Preset renombrado a «${nm}»`);
+  }
+  function duplicate() {
+    if (!cur) return;
+    let n = `${cur.name} (copia)`; let i = 2;
+    while (clash(n)) n = `${cur.name} (copia ${i++})`;
+    add({ ...cur, id: uid(), name: n, builtin: false, createdAt: new Date().toISOString() }, `Preset «${n}» creado`);
+  }
+  function remove() {
+    if (!cur || cur.builtin) return;
+    if (!confirmDel) { setConfirmDel(true); return; }
+    const rest = presets.filter(p => p.id !== cur.id);
+    savePresets(rest); setConfirmDel(false);
+    const next = rest.find(p => p.builtin) ?? rest[0];
+    if (next) onLoad(next);
+    notify(`Preset «${cur.name}» eliminado`);
+  }
+  return (
+    <div className="bp-presets">
+      <select className="full" value={cur?.id ?? ''} onChange={e => { const p = presets.find(x => x.id === e.target.value); if (p) { onLoad(p); setConfirmDel(false); } }} aria-label="Preset">
+        {!cur && <option value="">— sin preset —</option>}
+        {ordered.map(p => <option key={p.id} value={p.id}>{p.name}{p.builtin ? ' · predeterminado' : ''}</option>)}
+      </select>
+      {cur && <p className="bp-note" style={{ margin: '4px 0' }}>{(cur.active ?? []).length} controles activos{cur.criteriaId === SEVEN_CRITERIA_ID ? ' · perfil de 7 criterios' : ''}{dirty ? <b className="bp-dirty"> · cambios sin guardar</b> : ''}</p>}
+      <div className="bp-row wrap">
+        {snapshot && <button type="button" className={`bp-pill sm ${dirty ? 'on' : ''}`} disabled={!cur} onClick={saveChanges}>Guardar cambios</button>}
+        <button type="button" className="bp-pill sm" disabled={!cur} onClick={duplicate}>Duplicar</button>
+        <button type="button" className="bp-pill sm" disabled={!cur || cur.builtin} onClick={remove} title={cur?.builtin ? 'Los presets predeterminados no se eliminan' : 'Eliminar preset'}>{confirmDel ? '¿Eliminar? Sí' : 'Eliminar'}</button>
+      </div>
+      <div className="bp-row" style={{ marginTop: 6 }}>
+        <input value={name} onChange={e => setName(e.target.value)} placeholder="Nombre" aria-label="Nombre del preset" style={{ flex: 1, minWidth: 0 }} />
+      </div>
+      <div className="bp-row wrap" style={{ marginTop: 6 }}>
+        {snapshot && <button type="button" className="bp-pill sm" disabled={!nm} onClick={saveAs}>Guardar como nuevo</button>}
+        <button type="button" className="bp-pill sm" disabled={!nm} onClick={create}>Crear vacío</button>
+        <button type="button" className="bp-pill sm" disabled={!nm || !cur || cur.builtin} onClick={rename} title={cur?.builtin ? 'Los predeterminados conservan su nombre' : undefined}>Renombrar</button>
+      </div>
+    </div>
   );
 }

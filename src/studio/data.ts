@@ -14,7 +14,7 @@ export type StudioFixture = RealFixture & {
   country_flag?: string | null;
   halftime?: { home: number | null; away: number | null } | null;
   /** Instantánea guardada al marcar favorito: mercado principal, cuota de la casa (si estaba cargada) y perfil. */
-  pick?: { marketId: string; odd: number | null; bookmaker: string | null; strategy: string; savedAt: string };
+  pick?: { marketId: string; odd: number | null; bookmaker: string | null; strategy: string; savedAt: string; vip?: boolean };
 };
 
 type RawHistory = {
