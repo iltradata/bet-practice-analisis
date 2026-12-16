@@ -10,7 +10,8 @@ import type { HistMatch } from './engine';
 import type { FavOrigin } from './favorites';
 import type { DayPlan, SavedState } from './dayAnalysis';
 import { trace } from './trace';
-import { centralRead } from './central';
+import { centralPaused, centralRead } from './central';
+import { analysisFinals, missingFinals, rebuildStats, type RebuiltStats } from './rebuiltStats';
 
 export type StudioFixture = RealFixture & {
   league_id?: number | null;
@@ -219,6 +220,27 @@ async function centralHistories(keys: string[]): Promise<Map<string, LeagueHisto
     out.set(key.slice(5), h);
   }
   return out;
+}
+
+/** Tarjetas de los equipos reconstruidas con lo guardado, para partidos sin tarjetas originales. `value` null = no alcanza.
+ *  Lee el análisis y los históricos de este navegador; si falta un marcador final, también los de la copia central.
+ *  No consulta a API-Football ni escribe: lo leído queda en memoria hasta cerrar la página. */
+export async function rebuiltStats(fx: StudioFixture, analysis: RealAnalysis): Promise<{ value: RebuiltStats | null; /** La copia central no respondió: lo que falta puede existir. */ unsure: boolean }> {
+  const finals = analysisFinals(analysis);
+  const missing = () => missingFinals(analysis, fx.home_team, fx.away_team, finals);
+  const add = (h: LeagueHistory | null | undefined) => { for (const m of h?.matches ?? []) if (!finals.has(m.id)) finals.set(m.id, m.ft); };
+  const split = (k: string) => k.split(':').map(Number) as [number, number];
+  for (const k of missing()) add(await savedHistory(...split(k)).catch(() => null));
+  const rest = missing();
+  if (rest.length) {
+    const docs = await centralRead(rest.map(k => ({ key: `hist:${k}`, at: Date.parse(memory.get(`hist:${k}`)?.savedAt ?? '') || undefined })));
+    for (const [key, doc] of docs) {
+      const raw = doc.value as RawHistory; const prev = memory.get(key);
+      if (!prev || isHistoryComplete(prev.matches.length, raw.matches.length)) memory.set(key, toHistory(raw, true));
+    }
+    for (const k of rest) add(memory.get(`hist:${k}`));
+  }
+  return { value: rebuildStats(analysis, fx.home_team, fx.away_team, finals), unsure: missing().length > 0 && centralPaused() };
 }
 
 const LEAGUES_SAVED_TTL = 30 * 24 * 3600_000;

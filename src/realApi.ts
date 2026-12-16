@@ -86,6 +86,8 @@ export type RealAnalysis = {
   sample_numerically_complete?: boolean;
   competitions_included?: Record<string, unknown>[];
   seasons_included?: Record<string, unknown>[];
+  /** Temporada del partido (la de referencia de las tarjetas). */
+  requested_season?: number | string | null;
   audit?: RealAuditRow[];
 };
 export type RealOddsValue = { label: string; odd: number };

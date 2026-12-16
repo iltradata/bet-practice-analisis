@@ -4,8 +4,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Clock3, MapPin, Trophy } from 'lucide-react';
 import type { RealAnalysis, RealFixtureStats, RealIndicator, RealTeamStats } from '../../realApi';
-import { cachedScanner, loadScanner, loadStats, savedScanners, savedStats, type StudioFixture } from '../data';
+import { cachedScanner, loadScanner, loadStats, rebuiltStats, savedScanners, savedStats, type StudioFixture } from '../data';
 import { CALLS_PER_SCAN } from '../dayAnalysis';
+import { centralPaused } from '../central';
+import type { RebuiltStats } from '../rebuiltStats';
 import { refreshUsage } from '../usage';
 import type { MarketDef, TeamIndex } from '../engine';
 import { compareSources, competitionAudit, type CriteriaResult } from '../prematch';
@@ -60,6 +62,8 @@ const consultTime = (s: RealFixtureStats) => {
   const last = s.teams.reduce((acc, t) => (t.updated_at > acc ? t.updated_at : acc), '');
   return last ? new Intl.DateTimeFormat('es-CO', { timeZone: TZ, day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(last)).replace(/\./g, '') : '—';
 };
+/** Temporadas intermedias sin partidos guardados («2025», «2024 a 2025»), o null si son consecutivas. */
+const seasonGap = ({ seasons: [ref, prev] = [] }: RealTeamStats): string | null => (ref - prev > 1 ? (ref - prev === 2 ? String(ref - 1) : `${prev + 1} a ${ref - 1}`) : null);
 const statSeasons = (s: RealFixtureStats) => Array.from(new Set(s.teams.flatMap(t => t.seasons ?? []))).sort((a, b) => b - a).join(' / ');
 
 function Crest({ name, logo }: { name: string; logo: string | null }) {
@@ -84,7 +88,7 @@ function Indicator({ ind }: { ind: RealIndicator }) {
   );
 }
 
-function TeamStatsCard({ stats, side }: { stats: RealTeamStats | undefined; side: string }) {
+function TeamStatsCard({ stats, side, pending }: { stats: RealTeamStats | undefined; side: string; /** Promedios todavía sin leer: «…», no «—». */ pending?: boolean }) {
   if (!stats) return <section className="bp-sc-team-card"><p className="bp-note">Sin estadísticas complementarias para este equipo.</p></section>;
   const head = (
     <div className="bp-sc-team-head"><div><strong>{stats.team_name}</strong><span>{side}</span></div>
@@ -113,7 +117,7 @@ function TeamStatsCard({ stats, side }: { stats: RealTeamStats | undefined; side
         <div><span>Racha máxima con gol 1T</span><strong>{stats.goal_record ?? '—'}</strong></div>
         <div><span>Récord sin gol 1T</span><strong>{stats.no_goal_record ?? '—'}</strong></div>
         {([['Goles x partido', stats.average_total_goals], ['A favor', stats.average_goals_for], ['En contra', stats.average_goals_against], ['Goles 1T', stats.average_ht_goals]] as const).map(([l, v]) => (
-          <div key={l}><span>{l}</span><strong>{v == null ? '—' : v.toFixed(2)}</strong></div>
+          <div key={l}><span>{l}</span><strong>{v == null ? (pending ? '…' : '—') : v.toFixed(2)}</strong></div>
         ))}
       </div>
     </section>
@@ -123,10 +127,13 @@ function TeamStatsCard({ stats, side }: { stats: RealTeamStats | undefined; side
 export type CompetitionInfo = { name: string; seasons: number[]; market: MarketDef; result: CriteriaResult | null; index: TeamIndex; t: number; homeId: number; awayId: number };
 
 /** Vista pura (sin efectos): se prueba con renderToStaticMarkup. */
-export function ScannerView({ fx, analysis, stats, competition, error, loading }: {
-  fx: StudioFixture; analysis: RealAnalysis | null; stats: RealFixtureStats | null; competition: CompetitionInfo; error?: string; loading?: boolean;
+export function ScannerView({ fx, analysis, stats: original, rebuilt, unsure = false, competition, error, loading }: {
+  fx: StudioFixture; analysis: RealAnalysis | null; stats: RealFixtureStats | null;
+  /** Solo se usa si no hay tarjetas originales. */ rebuilt?: RebuiltStats | null; /** La copia guardada no respondió: lo que falta puede existir. */ unsure?: boolean; competition: CompetitionInfo; error?: string; loading?: boolean;
 }) {
   const st = scannerStatus(analysis);
+  const stats: RealFixtureStats | null = original ?? rebuilt?.stats ?? null;
+  const remade = original ? null : rebuilt ?? null;
   const teamStats = (id: number | null) => stats?.teams.find(t => t.team_id === id);
   const comps = (analysis?.competitions_included ?? []).map(c => String(c.name ?? c.competition_id ?? '')).filter(Boolean);
   const comp = competition.result;
@@ -156,11 +163,21 @@ export function ScannerView({ fx, analysis, stats, competition, error, loading }
 
           {stats && stats.teams.length > 0 && (
             <div className="bp-sc-comp">
-              <div className="bp-sc-comp-head"><strong>Estadísticas complementarias · +0,5 goles HT</strong><span>Temporadas {statSeasons(stats) || '—'}</span></div>
+              <div className="bp-sc-comp-head"><strong>Estadísticas complementarias · +0,5 goles HT</strong>{remade && <em className="bp-sc-remade">Reconstruida con datos guardados</em>}<span>Temporadas {statSeasons(stats) || '—'}</span></div>
               <div className="bp-sc-stats-grid">
-                {[fx.home_team.id, fx.away_team.id].map((id, i) => <TeamStatsCard key={id ?? i} stats={teamStats(id)} side={i === 0 ? 'Local' : 'Visitante'} />)}
+                {[fx.home_team.id, fx.away_team.id].map((id, i) => <TeamStatsCard key={id ?? i} stats={teamStats(id)} side={i === 0 ? 'Local' : 'Visitante'} pending={!!remade && unsure} />)}
               </div>
-              <p className="bp-sc-prov">Consulta: {consultTime(stats)} · consulta complementaria independiente de los siete indicadores.</p>
+              {remade ? (
+                <>
+                  {unsure ? <p className="bp-sc-prov">… Datos guardados todavía sin leer: la copia central no respondió y se vuelve a leer sola.</p> : remade.stats.teams.filter(t => t.missing_finals > 0).map(t => (
+                    <p key={t.team_id} className="bp-sc-prov">— {t.team_name}: {t.missing_finals === 1 ? 'falta 1 marcador final guardado' : `faltan ${t.missing_finals} marcadores finales guardados`}; sus promedios de goles por partido no se pueden calcular.</p>
+                  ))}
+                  {remade.stats.teams.filter(t => seasonGap(t)).map(t => (
+                    <p key={t.team_id} className="bp-sc-prov">{t.team_name}: no hay partidos guardados de {seasonGap(t)}; se usan las temporadas {t.seasons!.join(' y ')}.</p>
+                  ))}
+                  <p className="bp-sc-prov">Calculada en pantalla con el análisis del {consultTime(stats)}, sin consultar a API-Football · independiente de los siete indicadores.</p>
+                </>
+              ) : <p className="bp-sc-prov">Consulta: {consultTime(stats)} · consulta complementaria independiente de los siete indicadores.</p>}
             </div>
           )}
 
@@ -254,6 +271,7 @@ export function ScannerView({ fx, analysis, stats, competition, error, loading }
   );
 }
 
+const REREAD_MS = 31_000;
 /** Contenedor: abrirlo nunca consulta a API-Football. Muestra lo guardado (memoria, este navegador o la copia central);
  *  lo que falte —el análisis o las estadísticas complementarias— se pide con su botón. */
 export function ScannerPanel({ fx, competition, saved, onLoaded }: { fx: StudioFixture; competition: CompetitionInfo; saved?: RealAnalysis; onLoaded: (a: RealAnalysis | 'error') => void }) {
@@ -262,6 +280,9 @@ export function ScannerPanel({ fx, competition, saved, onLoaded }: { fx: StudioF
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(!analysis);
   const [statsState, setStatsState] = useState<'reading' | 'missing' | 'loading' | 'error' | 'ready'>('reading');
+  const [rebuilt, setRebuilt] = useState<{ of: RealAnalysis; value: RebuiltStats | null; unsure: boolean } | null>(null);
+  const [statsUnsure, setStatsUnsure] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -271,15 +292,40 @@ export function ScannerPanel({ fx, competition, saved, onLoaded }: { fx: StudioF
       if (a) { setAnalysis(a); onLoaded(a); }
       setLoading(false);
     });
-    void savedStats([fx.id]).then(m => {
-      if (!alive.current) return;
-      const s = m.get(fx.id);
-      if (s) setStats(s.data);
-      setStatsState(s ? 'ready' : 'missing');
-    });
     return () => { alive.current = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fx.id]);
+  // Tarjetas originales: siempre primero. Si la copia central no respondió, «no vino» no significa «no existe».
+  useEffect(() => {
+    if (attempt > 0 && statsState !== 'missing') return;
+    let current = true;
+    void savedStats([fx.id]).then(m => {
+      if (!current) return;
+      const s = m.get(fx.id);
+      if (s) setStats(s.data);
+      setStatsUnsure(!s && centralPaused());
+      setStatsState(now => (now === 'reading' || now === 'missing' ? (s ? 'ready' : 'missing') : now));
+    });
+    return () => { current = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fx.id, attempt]);
+  // Sin tarjetas originales guardadas: se reconstruyen en pantalla con lo guardado, sin consultas ni escrituras.
+  useEffect(() => {
+    if (statsState !== 'missing' || !analysis) return;
+    let current = true;
+    void rebuiltStats(fx, analysis).catch(() => ({ value: null, unsure: false })).then(r => { if (current) setRebuilt({ of: analysis, ...r }); });
+    return () => { current = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fx.id, analysis, statsState, attempt]);
+  const remade = rebuilt && rebuilt.of === analysis ? rebuilt.value : null;
+  // Lectura fallida: se repite sola, pasada la pausa de la copia central, hasta que responda.
+  const unsure = statsState === 'missing' && (statsUnsure || (rebuilt?.of === analysis && !!rebuilt?.unsure));
+  useEffect(() => {
+    if (!unsure) return;
+    const timer = setTimeout(() => setAttempt(n => n + 1), REREAD_MS);
+    return () => clearTimeout(timer);
+  }, [unsure, attempt]);
+  const searching = statsState === 'missing' && rebuilt?.of !== analysis;
   async function askStats() {
     setStatsState('loading');
     try { const s = await loadStats(fx.id); if (alive.current) { setStats(s); setStatsState('ready'); } }
@@ -298,10 +344,11 @@ export function ScannerPanel({ fx, competition, saved, onLoaded }: { fx: StudioF
       <p className="bp-note" role="status">
         {analysis ? `Análisis calculado el ${dateTime(analysis.updated_at)}.` : loading ? 'Buscando el análisis guardado…' : 'Este partido todavía no tiene análisis guardado.'}
         {!analysis && !loading && <> <button type="button" className="bp-a" onClick={() => void calculate()}>Calcular (≈ {CALLS_PER_SCAN} consultas)</button></>}
-        {analysis && (statsState === 'missing' || statsState === 'error') && <> {statsState === 'error' ? 'No se pudieron cargar las estadísticas complementarias.' : 'Sin estadísticas complementarias guardadas.'} <button type="button" className="bp-a" onClick={() => void askStats()}>Cargarlas (usa consultas)</button></>}
+        {unsure && ' La copia guardada no respondió: se vuelve a leer sola en unos segundos.'}
+        {analysis && !searching && !unsure && (statsState === 'missing' || statsState === 'error') && <> {statsState === 'error' ? 'No se pudieron cargar las estadísticas complementarias.' : remade ? 'Estadísticas complementarias reconstruidas con datos guardados.' : 'Sin estadísticas complementarias guardadas: información insuficiente para reconstruirlas.'} <button type="button" className="bp-a" onClick={() => void askStats()}>{remade ? 'Cargar las originales (usa consultas)' : 'Cargarlas (usa consultas)'}</button></>}
         {statsState === 'loading' && ' Cargando estadísticas complementarias…'}
       </p>
-      <ScannerView fx={fx} analysis={analysis} stats={stats} competition={competition} error={error} loading={loading} />
+      <ScannerView fx={fx} analysis={analysis} stats={stats} rebuilt={remade} unsure={unsure} competition={competition} error={error} loading={loading} />
     </>
   );
 }

@@ -92,6 +92,9 @@ export async function centralRead(wanted: { key: string; at?: number }[]): Promi
   return out;
 }
 
+/** ¿La última lectura falló y está en pausa? Entonces «no vino» no significa «no existe». Solo informa. */
+export const centralPaused = () => Date.now() < pausedUntil;
+
 export const centralSummary = () => call<CentralSummary>('/summary');
 
 /** Cuotas de una jornada: si el servidor tiene habilitada la consulta agrupada, las prepara con menos consultas. */
