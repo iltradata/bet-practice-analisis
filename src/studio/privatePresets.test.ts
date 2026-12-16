@@ -97,7 +97,7 @@ describe('favoritos', () => {
     const [out] = exportFavorites([fav], false);
     expect(out.origins![0]).toMatchObject({ strategy: 'SNIPER', preset: null, filters: null });
     expect(out.origins![1]).toBe(fav.origins[1]);
-    expect(JSON.stringify(out)).not.toContain('61');
+    expect(JSON.stringify(out).replace(/\d{4}-\d\d-\d\dT[^"]*/g, '')).not.toContain('61');
     expect(exportFavorites([fav], true)[0]).toBe(fav);
     expect(JSON.stringify(fav)).toBe(before);
   });

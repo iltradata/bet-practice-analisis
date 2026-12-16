@@ -182,4 +182,20 @@ describe('misma competición', () => {
     await app.archiveCompetition([snap(8)], [match(5)]);
     expect(JSON.parse(server.get('comp-5')!.text).values[0].n).toBe(8);
   });
+  it('otro navegador adopta la copia central con su fecha original: ni la rehace ni la vuelve a subir', async () => {
+    const first = await open(new Map()); first.setCentralWriter(true);
+    await first.archiveCompetition([snap(6, iso(-5 * H))], [match(5)]);
+    const before = { ...server.get('comp-5')! };
+    const second = await open(new Map()); second.setCentralWriter(true);
+    await second.archiveCompetition([snap(6)], [match(5)]);
+    expect(server.get('comp-5')).toEqual(before);
+    expect((disk.get('comp-5') as { data: { calculated_at: string } }).data.calculated_at).toBe(iso(-5 * H));
+    await second.archiveCompetition([snap(9)], [match(5)]); // con más muestra sí se actualiza
+    expect(JSON.parse(server.get('comp-5')!.text).values[0].n).toBe(9);
+  });
+  it('si la copia central no responde, no guarda ni sube una fecha nueva', async () => {
+    const app = await open(new Map()); app.setCentralWriter(true); down = true;
+    await app.archiveCompetition([snap(6)], [match(5)]);
+    expect([disk.has('comp-5'), server.has('comp-5')]).toEqual([false, false]);
+  });
 });

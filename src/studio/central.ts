@@ -227,9 +227,19 @@ export type CompetitionSnapshot = {
 export async function archiveCompetition(snaps: CompetitionSnapshot[], fixtures: Listed[]): Promise<void> {
   const changed: string[] = [];
   const same = (a: CompetitionSnapshot, b: CompetitionSnapshot) => JSON.stringify(a.values) === JSON.stringify(b.values);
+  // Lo que este navegador no tiene puede estar ya en la copia central: se adopta con su fecha original en lugar de rehacerlo.
+  const local = new Map<string, { data: CompetitionSnapshot } | null>();
+  for (const s of snaps) local.set(`comp-${s.fixture_id}`, await getValue<{ data: CompetitionSnapshot } | null>('cache', `comp-${s.fixture_id}`, null));
+  const unknown = [...local].filter(([, v]) => !v).map(([key]) => key);
+  for (const [key, doc] of await centralRead(unknown.map(key => ({ key })))) {
+    const found = { data: doc.value as CompetitionSnapshot, at: doc.at };
+    await setValue('cache', key, found);
+    local.set(key, found);
+  }
   for (const s of snaps) {
     const key = `comp-${s.fixture_id}`;
-    const old = await getValue<{ data: CompetitionSnapshot } | null>('cache', key, null);
+    const old = local.get(key);
+    if (!old && supported !== false && !asked.has(key)) continue; // sin respuesta de la copia central: no se arriesga su fecha original
     if (old && (same(old.data, s) || total(s) < total(old.data))) continue; // igual o con menos datos: queda el anterior
     await setValue('cache', key, { data: s, at: Date.parse(s.updated_at) });
     changed.push(key);
