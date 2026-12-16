@@ -179,24 +179,36 @@ export function passes(row: FilterRow, f: FilterState): boolean {
 
 // ---------- orden ----------
 export const SORT_OPTIONS: { id: SortKey; label: string }[] = [
+  { id: 'scanner', label: 'Mayor porcentaje ESCÁNER' },
+  { id: 'crit_avg', label: 'Mayor porcentaje MISMA COMP.' },
   { id: 'time', label: 'Por hora' },
   { id: 'book', label: 'Cuota de la casa (mayor primero)' },
   { id: 'fair', label: 'Cuota justa (mayor primero)' },
-  { id: 'crit_avg', label: 'Criterios: promedio descriptivo (mayor primero)' },
 ];
 export const normalizeSort = (s: SortKey | string | undefined): SortKey => (SORT_OPTIONS.some(o => o.id === s) ? s as SortKey : 'time');
 
-/** Orden descendente por la métrica; sin dato comparable al final; empates y «por hora» por horario (orden estable). */
-export function sortRows<T>(rows: T[], sort: SortKey, time: (r: T) => number, metric: (r: T, s: SortKey) => number | null | undefined): T[] {
+/** Los dos porcentajes se desempatan entre sí; nunca se promedian ni se combinan. */
+const TIE_BREAK: Partial<Record<SortKey, SortKey>> = { scanner: 'crit_avg', crit_avg: 'scanner' };
+/** Porcentaje entero, tal como se ve en la tarjeta: dos partidos que muestran 84% empatan. Sin dato sigue siendo null, nunca 0. */
+export const cardPct = (fraction: number | null | undefined): number | null => (fraction != null && Number.isFinite(fraction) ? Math.round(fraction * 100) : null);
+
+/**
+ * Orden descendente por la métrica; sin dato comparable al final; empates y «por hora» por horario (orden estable).
+ * En los dos porcentajes, los empates se resuelven antes con el otro porcentaje y, si todo coincide, por horario e id.
+ */
+export function sortRows<T>(rows: T[], sort: SortKey, time: (r: T) => number, metric: (r: T, s: SortKey) => number | null | undefined, id?: (r: T) => number): T[] {
   const s = normalizeSort(sort);
   const ok = (v: number | null | undefined): v is number => v != null && Number.isFinite(v);
-  return rows.map((r, i) => ({ r, i, t: time(r), v: s === 'time' ? null : metric(r, s) }))
+  const tie = TIE_BREAK[s];
+  return rows.map((r, i) => ({ r, i, t: time(r), v: s === 'time' ? null : metric(r, s), w: tie ? metric(r, tie) : null, id: tie && id ? id(r) : 0 }))
     .sort((a, b) => {
       if (s !== 'time') {
         if (ok(a.v) !== ok(b.v)) return ok(a.v) ? -1 : 1;
         if (ok(a.v) && ok(b.v) && a.v !== b.v) return b.v - a.v;
+        if (ok(a.w) !== ok(b.w)) return ok(a.w) ? -1 : 1;
+        if (ok(a.w) && ok(b.w) && a.w !== b.w) return b.w - a.w;
       }
-      return a.t - b.t || a.i - b.i;
+      return a.t - b.t || a.id - b.id || a.i - b.i;
     })
     .map(x => x.r);
 }

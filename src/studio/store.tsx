@@ -62,7 +62,7 @@ export type CouponPreset = {
   /** Universo de las rachas y de la muestra HT por equipo. Ausente = período del perfil. */
   streakUniverse?: 'profile' | 'competition';
 };
-export type SortKey = 'time' | 'prob' | 'value' | 'league' | 'ppg_home' | 'ppg_away' | 'fair' | 'book' | 'crit_avg' | 'crit_min';
+export type SortKey = 'time' | 'prob' | 'value' | 'league' | 'ppg_home' | 'ppg_away' | 'fair' | 'book' | 'crit_avg' | 'crit_min' | 'scanner';
 export type FavTeam = { id: number; name: string; logo: string | null; leagueId: number | null; season: number | null; league: string | null };
 export type StudioSettings = {
   markets: string[];

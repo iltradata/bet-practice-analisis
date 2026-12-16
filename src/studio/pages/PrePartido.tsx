@@ -24,6 +24,7 @@ import {
   AT_MAX_LABELS, EMPTY_FILTERS, FILTER_GROUPS, SEVEN_CRITERIA_ID, SORT_OPTIONS, blankPreset, effectiveFilters, filtersLabel, passes, sameState, sortRows, stateOf, withState,
   type AtMax, type FilterState,
   visiblePresets, UNIVERSE_LABELS, type StreakUniverse,
+  cardPct,
 } from '../filters';
 import { emptyRow, hasOrigin, makeOrigin, strategiesOf, strategyFor, takeSnapshot, type TableRow } from '../favorites';
 import { BetDialog } from './shared';
@@ -38,7 +39,9 @@ export const TABLE_STATS = ['goals_total', 'goals_ht'];
 export const TABLE_STREAKS = ['ht_over0.5', 'ht_under0.5'];
 export const TABLE_HEADERS = ['Partido', 'Análisis HT', 'Goles tot.', 'Goles 1T', 'HT Over 0,5', 'HT Under 0,5', 'Criterios'];
 // Anchos mínimos por variable CSS: el modo compacto (≤1100 px) los reduce sin ocultar columnas.
-export const DEFAULT_SORT: SortKey = 'crit_avg';
+export const DEFAULT_SORT: SortKey = 'scanner';
+/** Porcentaje ESCÁNER (0-1) de la tarjeta y del orden: un único origen para los dos. Sin dato: null. */
+const scannerFraction = (a: RealAnalysis | null | undefined): number | null => (a?.descriptive_average == null ? null : a.descriptive_average / 100);
 export const TABLE_COLS = 'var(--card-w, 250px) minmax(var(--w-mk, 168px), 1.25fr) minmax(var(--w-g, 64px), .7fr) minmax(var(--w-g, 64px), .7fr) minmax(var(--w-s, 104px), 1fr) minmax(var(--w-s, 104px), 1fr) minmax(var(--w-c, 236px), 1.7fr)';
 
 type StatusTab = 'all' | 'pending';
@@ -136,7 +139,7 @@ export function PrePartido({ route }: { route: Route }) {
   // Mejor cuota automática entre Betano, 1xBet y Bet365 (sin selector manual). Los presets antiguos conservan su campo «book» sin efecto.
   const book = 'best';
   const hideNoOdds = false;
-  // Orden predeterminado de 1 GOL PRIMER TIEMPO: criterios, promedio descriptivo mayor primero (vale para la sesión; no se toma del preset).
+  // Orden predeterminado de 1 GOL PRIMER TIEMPO: mayor porcentaje ESCÁNER y, en empates, mayor MISMA COMP. (vale para la sesión; no se toma del preset).
   const [sort, setSort] = useState<SortKey>(DEFAULT_SORT);
   const [filters, setFilters] = useState<FilterState>(EMPTY_FILTERS);
   const universe = filters.universe ?? 'profile';
@@ -318,9 +321,11 @@ export function PrePartido({ route }: { route: Route }) {
         return !active || passes(filterRow(r), filters);
       });
     }
-    // Orden: descendente en las opciones «mayor primero»; sin dato al final; empates por horario.
-    return sortRows(out, sort, r => Date.parse(r.fx.date), (r, s) => (s === 'book' ? bestFor(r.fx.id, main)?.odd : s === 'fair' ? r.est.get(main)?.fair : s === 'crit_avg' ? r.crit?.avg : null));
-  }, [base, rows, filtering, active, hideNoOdds, filters, bestFor, filterRow, main, sort]);
+    // Orden: descendente en las opciones de mayor a menor; sin dato al final; empates por horario. Solo usa lo ya cargado: no consulta nada.
+    const scanner = (id: number) => { const a = scan.get(id); return scannerFraction(a === 'error' ? null : a); };
+    return sortRows(out, sort, r => Date.parse(r.fx.date), (r, s) => (s === 'book' ? bestFor(r.fx.id, main)?.odd : s === 'fair' ? r.est.get(main)?.fair
+      : s === 'scanner' ? cardPct(scanner(r.fx.id)) : s === 'crit_avg' ? cardPct(r.crit?.avg) : null), r => r.fx.id);
+  }, [base, rows, filtering, active, hideNoOdds, filters, bestFor, filterRow, main, sort, scan]);
   const applyStats = useMemo(() => {
     if (!active) return null;
     const all = base.map(f => rows.get(f.id)!).filter(Boolean);
@@ -921,7 +926,7 @@ export function MatchRow({ r, cols, markets, stats, streaks, htMin, universe, fa
       {(() => {
         const sa = scanner === 'error' ? null : scanner;
         const st = scanner === 'error' ? SCANNER_FETCH_ERROR : scannerStatus(sa);
-        const pct = sa?.descriptive_average == null ? null : sa.descriptive_average / 100;
+        const pct = scannerFraction(sa);
         return (
         <div className="bp-crit">
           <div className="bp-crit-top">

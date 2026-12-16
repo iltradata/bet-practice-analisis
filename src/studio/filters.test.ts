@@ -2,12 +2,14 @@
 import { describe, expect, it } from 'vitest';
 import { buildTeamIndex, type HistMatch } from './engine';
 import {
-  ALL_FILTER_KEYS, EMPTY_FILTERS, SEVEN_CRITERIA_ID, SEVEN_ID, RACHA_HT00_ID, SORT_OPTIONS, blankPreset, builtinPresets, effectiveFilters,
+  ALL_FILTER_KEYS, EMPTY_FILTERS, SEVEN_CRITERIA_ID, SEVEN_ID, RACHA_HT00_ID, SORT_OPTIONS, blankPreset, builtinPresets, cardPct, effectiveFilters,
   normalizeSort, passes, sameState, seedPresets, sortRows, stateOf, withState, type FilterRow, type FilterState,
 } from './filters';
 import { SEVEN_CRITERIA, STAT_BY_ID, STREAK_BY_ID, statFor, streakOf } from './prematch';
 import { summarizeTrend, trendFromAnalysis, trendFromHistory } from './trends';
 import type { RealAnalysis } from '../realApi';
+import { DEFAULT_SORT } from './pages/PrePartido';
+import type { SortKey } from './store';
 
 let seq = 0;
 const hm = (date: string, home: number, away: number, ft: [number, number], ht: [number, number] | null, season = 2026): HistMatch => ({
@@ -117,13 +119,51 @@ describe('ordenar', () => {
     { id: 'd', t: 0, book: 1.9, fair: 1.3, avg: 0.7 },
   ];
   const run = (s: string) => sortRows(rows, normalizeSort(s), r => r.t, (r, k) => (k === 'book' ? r.book : k === 'fair' ? r.fair : k === 'crit_avg' ? r.avg : null)).map(r => r.id).join('');
-  it('solo cuatro opciones; mayor primero, sin dato al final y empates por hora', () => {
-    expect(SORT_OPTIONS.map(o => o.id)).toEqual(['time', 'book', 'fair', 'crit_avg']);
+  it('cinco opciones; mayor primero, sin dato al final y empates por hora', () => {
+    expect(SORT_OPTIONS.map(o => o.id)).toEqual(['scanner', 'crit_avg', 'time', 'book', 'fair']);
     expect(run('time')).toBe('dbca');
     expect(run('book')).toBe('dcab');
     expect(run('fair')).toBe('bdac');
     expect(run('crit_avg')).toBe('cdab');
     expect(run('ppg_home')).toBe('dbca'); // opción retirada → por hora
+  });
+});
+
+describe('ordenar por porcentaje', () => {
+  type P = { id: number; t: number; s: number | null; m: number | null };
+  const p = (id: number, t: number, s: number | null, m: number | null): P => ({ id, t, s, m });
+  const by = (rows: P[], k: SortKey) => sortRows(rows, k, r => r.t, (r, x) => cardPct(x === 'scanner' ? r.s : x === 'crit_avg' ? r.m : null), r => r.id).map(r => r.id);
+  const rows = [p(1, 5, 0.84, 0.70), p(2, 4, 0.91, null), p(3, 3, null, 0.99), p(4, 2, 0.84, 0.88), p(5, 1, 0.84, null), p(6, 6, 0, 0.5), p(7, 7, null, null), p(8, 8, 0.91, 0.6)];
+  it('ESCÁNER: descendente y empates por MISMA COMP.; sin dato al final y 0% real antes que un ausente', () => {
+    expect(by(rows, 'scanner')).toEqual([8, 2, 4, 1, 5, 6, 3, 7]);
+  });
+  it('MISMA COMP.: descendente y empates por ESCÁNER; sin dato al final', () => {
+    expect(by(rows, 'crit_avg')).toEqual([3, 4, 1, 8, 6, 2, 5, 7]);
+    expect(by([p(1, 1, 0.7, 0.9), p(2, 2, 0.8, 0.9), p(3, 0, null, 0.9)], 'crit_avg')).toEqual([2, 1, 3]);
+  });
+  it('no promedia ni combina: el principal manda aunque el otro sea muy superior', () => {
+    expect(by([p(1, 1, 0.80, 1), p(2, 2, 0.81, 0.1)], 'scanner')).toEqual([2, 1]);
+    expect(by([p(1, 1, 1, 0.80), p(2, 2, 0.1, 0.81)], 'crit_avg')).toEqual([2, 1]);
+  });
+  it('empatan los porcentajes que se ven iguales en la tarjeta', () => {
+    expect(by([p(1, 1, 0.844, 0.5), p(2, 2, 0.836, 0.9)], 'scanner')).toEqual([2, 1]);
+    expect(cardPct(null)).toBeNull(); expect(cardPct(undefined)).toBeNull(); expect(cardPct(NaN)).toBeNull(); expect(cardPct(0)).toBe(0);
+  });
+  it('determinista: mismo resultado con cualquier orden de entrada; empate total por hora y después id; no pierde ni cambia filas', () => {
+    const same = [p(9, 1, 0.8, 0.8), p(33, 1, 0.8, 0.8), p(55, 0, 0.8, 0.8), ...rows];
+    const want = by(same, 'scanner');
+    expect(want.filter(i => [9, 33, 55].includes(i))).toEqual([55, 9, 33]);
+    for (let k = 0; k < same.length; k++) {
+      const turned = [...same.slice(k), ...same.slice(0, k)]; const copy = JSON.stringify(turned);
+      expect(by(turned, 'scanner')).toEqual(want); expect(by([...turned].reverse(), 'scanner')).toEqual(want);
+      expect(JSON.stringify(turned)).toBe(copy);
+    }
+    expect([...want].sort()).toEqual(same.map(r => r.id).sort());
+  });
+  it('predeterminado ESCÁNER; un preset guardado con cualquiera de los órdenes se sigue leyendo', () => {
+    expect(DEFAULT_SORT).toBe('scanner');
+    for (const s of ['scanner', 'crit_avg', 'time', 'book', 'fair']) expect(normalizeSort(s)).toBe(s);
+    expect(normalizeSort(undefined)).toBe('time');
   });
 });
 
