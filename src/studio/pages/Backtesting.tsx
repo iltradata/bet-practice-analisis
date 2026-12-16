@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Copy, Play, Plus, Save, Trash2, X } from 'lucide-react';
-import { loadLeagues, useFixtures, useHistories, type LeagueInfo } from '../data';
+import { loadLeagues, useFixtures, useSavedHistories, type LeagueInfo } from '../data';
 import {
   EMPTY_FILTERS, MARKETS, MARKET_BY_ID, SAMPLE_LABELS, runBacktest, seasonsFor,
   type BacktestFilters, type BacktestResult, type BacktestSystem,
 } from '../engine';
 import { uid, useStudio } from '../store';
-import { Empty, LineChart, Loading, Logo, Notice, dateKey, num, odd, pct, shortDate, signed } from '../ui';
+import { Empty, LineChart, Loading, Logo, MissingSeasons, Notice, dateKey, num, odd, pct, shortDate, signed } from '../ui';
 
 const newSystem = (profile: BacktestSystem['profile']): BacktestSystem => ({
   id: uid(), name: 'Nuevo sistema', comments: '', leagues: [], seasons: [], marketId: 'over25', profile,
@@ -144,10 +144,10 @@ function Results({ system, onExclude }: { system: BacktestSystem; onExclude: (te
     const seasons = new Set(system.seasons.flatMap(s => seasonsFor(system.profile.sample, s)));
     return system.leagues.flatMap(l => [...seasons].map(season => ({ leagueId: l.id, season })));
   }, [system]);
-  const hist = useHistories(keys);
+  const hist = useSavedHistories(keys);
   const [period, setPeriod] = useState<'all' | 'last'>('all');
   const [page, setPage] = useState(0);
-  const result: BacktestResult | null = useMemo(() => (hist.pending ? null : runBacktest(system, hist.matches)), [hist.pending, hist.matches, system]);
+  const result: BacktestResult | null = useMemo(() => (hist.pending || hist.missing ? null : runBacktest(system, hist.matches)), [hist.pending, hist.missing, hist.matches, system]);
   const lastSeason = Math.max(...system.seasons);
   const view = useMemo(() => {
     if (!result || period === 'all') return result;
@@ -171,6 +171,7 @@ function Results({ system, onExclude }: { system: BacktestSystem; onExclude: (te
   const leagueName = (id: number) => system.leagues.find(l => l.id === id)?.name ?? String(id);
   const errors = [...hist.errors.values()];
   if (hist.pending) return <div className="st-card"><Loading label={`Cargando históricos reales (${keys.length - hist.pending}/${keys.length})…`} /></div>;
+  if (hist.missing) return <div className="st-card"><MissingSeasons hist={hist} /></div>;
   if (!result || !view || !stats) return null;
   return (
     <div className="st-bt-results">

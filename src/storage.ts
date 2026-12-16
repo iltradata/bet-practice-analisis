@@ -73,3 +73,8 @@ export function mergeById<T extends { id: number }>(existing: T[], incoming: T[]
   for (const row of incoming) merged.set(row.id, row);
   return [...merged.values()];
 }
+
+/** Claves de un almacén (solo lectura). */
+export async function listKeys(store: StoreName): Promise<string[]> {
+  try { return (await (await getDatabase()).getAllKeys(store)).map(String); } catch { return []; }
+}

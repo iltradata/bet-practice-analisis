@@ -1,10 +1,12 @@
 // Panel ESCÁNER dentro de BET PRACTICE: muestra el resultado del motor original del Escáner
 // (mismo endpoint del backend, mismas siete frecuencias, sin recalcular nada aquí) junto al
 // indicador independiente «solo competición» y una auditoría técnica plegada para depuración.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Clock3, MapPin, Trophy } from 'lucide-react';
 import type { RealAnalysis, RealFixtureStats, RealIndicator, RealTeamStats } from '../../realApi';
-import { cachedScanner, loadScanner, loadStats, savedStats, type StudioFixture } from '../data';
+import { cachedScanner, loadScanner, loadStats, savedScanners, savedStats, type StudioFixture } from '../data';
+import { CALLS_PER_SCAN } from '../dayAnalysis';
+import { refreshUsage } from '../usage';
 import type { MarketDef, TeamIndex } from '../engine';
 import { compareSources, competitionAudit, type CriteriaResult } from '../prematch';
 import { dateTime, shortDate } from '../ui';
@@ -252,39 +254,53 @@ export function ScannerView({ fx, analysis, stats, competition, error, loading }
   );
 }
 
-/** Contenedor: reutiliza el resultado en memoria o lo pide una sola vez al backend (que además lo guarda 24 h).
- *  Con `saved` (copia de más de 24 h) no consulta nada: las estadísticas complementarias se piden con su botón. */
+/** Contenedor: abrirlo nunca consulta a API-Football. Muestra lo guardado (memoria, este navegador o la copia central);
+ *  lo que falte —el análisis o las estadísticas complementarias— se pide con su botón. */
 export function ScannerPanel({ fx, competition, saved, onLoaded }: { fx: StudioFixture; competition: CompetitionInfo; saved?: RealAnalysis; onLoaded: (a: RealAnalysis | 'error') => void }) {
   const [analysis, setAnalysis] = useState<RealAnalysis | null>(() => cachedScanner(fx.id) ?? saved ?? null);
-  const [askStats, setAskStats] = useState(!saved);
   const [stats, setStats] = useState<RealFixtureStats | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(!analysis);
+  const [statsState, setStatsState] = useState<'reading' | 'missing' | 'loading' | 'error' | 'ready'>('reading');
+  const alive = useRef(true);
   useEffect(() => {
-    let alive = true;
-    (async () => {
-      if (!analysis) {
-        try { const a = await loadScanner(fx.id); if (!alive) return; setAnalysis(a); onLoaded(a); }
-        catch (e) { if (!alive) return; setError(`El Escáner no pudo calcular este partido: ${(e as Error).message}`); onLoaded('error'); }
-      }
-      if (alive) setLoading(false);
-      if (!askStats) {
-        const s = (await savedStats([fx.id])).get(fx.id);
-        if (alive && s) setStats(s.data);
-        return;
-      }
-      try { const s = await loadStats(fx.id); if (alive) setStats(s); } catch { /* complementario: su fallo no afecta las siete frecuencias */ }
-    })();
-    return () => { alive = false; };
+    alive.current = true;
+    if (!analysis) void savedScanners([fx.id]).then(m => {
+      if (!alive.current) return;
+      const a = m.get(fx.id)?.data;
+      if (a) { setAnalysis(a); onLoaded(a); }
+      setLoading(false);
+    });
+    void savedStats([fx.id]).then(m => {
+      if (!alive.current) return;
+      const s = m.get(fx.id);
+      if (s) setStats(s.data);
+      setStatsState(s ? 'ready' : 'missing');
+    });
+    return () => { alive.current = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fx.id, askStats]);
+  }, [fx.id]);
+  async function askStats() {
+    setStatsState('loading');
+    try { const s = await loadStats(fx.id); if (alive.current) { setStats(s); setStatsState('ready'); } }
+    catch { if (alive.current) setStatsState('error'); } // complementario: su fallo no afecta las siete frecuencias
+    refreshUsage();
+  }
+  async function calculate() {
+    setLoading(true); setError('');
+    try { const a = await loadScanner(fx.id); if (alive.current) { setAnalysis(a); onLoaded(a); } }
+    catch (e) { if (alive.current) { setError(`El Escáner no pudo calcular este partido: ${(e as Error).message}`); onLoaded('error'); } }
+    if (alive.current) setLoading(false);
+    refreshUsage();
+  }
   return (
     <>
-      {saved && analysis === saved && (
-        <p className="bp-note" role="status">Análisis guardado el {dateTime(saved.updated_at)}, mostrado sin consultar la API.
-          {!askStats && !stats && <> <button type="button" className="bp-a" onClick={() => setAskStats(true)}>Cargar estadísticas complementarias (usa consultas)</button></>}
-        </p>
-      )}
+      <p className="bp-note" role="status">
+        {analysis ? `Análisis calculado el ${dateTime(analysis.updated_at)}.` : loading ? 'Buscando el análisis guardado…' : 'Este partido todavía no tiene análisis guardado.'}
+        {!analysis && !loading && <> <button type="button" className="bp-a" onClick={() => void calculate()}>Calcular (≈ {CALLS_PER_SCAN} consultas)</button></>}
+        {analysis && (statsState === 'missing' || statsState === 'error') && <> {statsState === 'error' ? 'No se pudieron cargar las estadísticas complementarias.' : 'Sin estadísticas complementarias guardadas.'} <button type="button" className="bp-a" onClick={() => void askStats()}>Cargarlas (usa consultas)</button></>}
+        {statsState === 'loading' && ' Cargando estadísticas complementarias…'}
+      </p>
       <ScannerView fx={fx} analysis={analysis} stats={stats} competition={competition} error={error} loading={loading} />
     </>
   );

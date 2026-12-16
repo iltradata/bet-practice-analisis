@@ -3,11 +3,11 @@
 // No consulta nada al abrir: solo con «Actualizar ahora» o el automático (que se apaga solo).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { statusKind } from '../../realApi';
-import { loadFixtures, useHistories, type StudioFixture } from '../data';
+import { loadFixtures, useSavedHistories, type StudioFixture } from '../data';
 import { MARKET_BY_ID, buildLeagueIndexes, estimate, leagueIndex, seasonsFor } from '../engine';
 import { competitionSeasons, criteriaFor } from '../prematch';
 import { useStudio } from '../store';
-import { dateKey, go, odd, stamp } from '../ui';
+import { MissingSeasons, dateKey, go, odd, stamp } from '../ui';
 
 type LiveCfg = {
   from: number; to: number; minProb: number | null; minCrit: number | null; mode: 'any' | 'all';
@@ -78,7 +78,7 @@ export function Live() {
     }
     return out;
   }, [rows]);
-  const hist = useHistories(keys);
+  const hist = useSavedHistories(keys);
   const indexes = useMemo(() => buildLeagueIndexes(hist.matches), [hist.matches]);
   const market = MARKET_BY_ID.get('ht_over05')!;
   const calc = useMemo(() => new Map(rows.map(f => {
@@ -107,6 +107,7 @@ export function Live() {
     <div className="bp-page">
       <h2 style={{ margin: '4px 0 6px', fontSize: 19, display: 'flex', alignItems: 'center', gap: 8 }}><i className="bp-dot" style={{ width: 14, height: 14 }} /> En vivo · 0-0 en el 1er tiempo</h2>
       <p className="bp-note">Muestra los partidos que van 0-0 en el primer tiempo dentro de la ventana de minutos, con la referencia prepartido del perfil activo. No baja nada solo: tocá <b>Actualizar ahora</b> o prendé la actualización automática.</p>
+      <MissingSeasons hist={hist} />
       <details className="bp-live-set" open>
         <summary style={{ cursor: 'pointer', fontWeight: 700, fontSize: 13 }}>⚙ Ajustes: ventana {cfg.from}'–{cfg.to}' · umbral · ligas</summary>
         <div className="bp-live-grid">

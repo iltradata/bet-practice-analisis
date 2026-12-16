@@ -10,7 +10,7 @@ vi.mock('../storage', () => ({
 const H = 3600_000; const D = 24 * H;
 const NOW = Date.parse('2026-12-15T15:00:00Z');
 const iso = (ms: number) => new Date(NOW + ms).toISOString();
-let calls: URL[] = [];
+let calls: URL[] = []; // pedidos que pueden llegar a API-Football; la copia central no cuenta (no lo consulta)
 let reply: (url: URL) => unknown;
 let fail = false;
 
@@ -23,7 +23,7 @@ beforeEach(() => {
   disk.clear(); calls = []; fail = false;
   // setTimeout también simulado: la escritura diferida de la trazabilidad (500 ms) no debe caer en el disco de la prueba siguiente.
   vi.useFakeTimers({ now: NOW, toFake: ['Date', 'setTimeout', 'clearTimeout'] });
-  vi.stubGlobal('fetch', async (u: URL) => { calls.push(new URL(u)); if (fail) throw new TypeError('sin red'); return new Response(JSON.stringify(reply(new URL(u))), { status: 200 }); });
+  vi.stubGlobal('fetch', async (u: URL) => { if (new URL(u).pathname.includes('/central/')) return new Response('{}', { status: 404 }); calls.push(new URL(u)); if (fail) throw new TypeError('sin red'); return new Response(JSON.stringify(reply(new URL(u))), { status: 200 }); });
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
@@ -74,11 +74,17 @@ describe('reapertura sin consultas innecesarias', () => {
     await app.loadOdds(7);
     expect(calls).toHaveLength(2);
   });
-  it('análisis del Escáner: 24 h; 60 días si se calculó con el partido ya empezado', async () => {
-    const { scannerExpiry, FINAL_TTL } = await open();
-    expect(scannerExpiry(iso(0), NOW, NOW + H)).toBe(NOW + D);
-    expect(scannerExpiry(iso(0), NOW, undefined)).toBe(NOW + D);
-    expect(scannerExpiry(iso(0), NOW, NOW - H)).toBe(NOW + FINAL_TTL);
+  it('análisis del Escáner: no vence por reloj, sino cuando termina un partido que entra en su muestra', async () => {
+    const { scannerExpiry } = await open();
+    const made = (...audit: object[]) => ({ fixture_id: 7, updated_at: iso(0), audit }) as never;
+    const row = (ms: number, status = 'NS', extra = {}) => ({ fixture_id: 3, date: iso(ms), status, league_type: 'League', league_name: 'Liga', ...extra });
+    expect(scannerExpiry(made(), NOW, undefined)).toBe(NOW + D); // no se sabe cuándo empieza
+    expect(scannerExpiry(made(), NOW, NOW - H)).toBe(Infinity); // ya había empezado
+    expect(scannerExpiry(made(row(-5 * D, 'FT'), row(9 * H)), NOW, NOW + 6 * H)).toBe(Infinity); // lo pendiente es posterior
+    expect(scannerExpiry(made(row(H)), NOW, NOW + 6 * H)).toBe(NOW + 4 * H); // termina uno previo
+    expect(scannerExpiry(made(row(H, 'NS', { league_type: 'Friendly' })), NOW, NOW + 6 * H)).toBe(Infinity);
+    expect(scannerExpiry(made(row(-5 * H)), NOW, NOW + 6 * H)).toBe(NOW + D); // atrasado en el proveedor
+    expect(scannerExpiry(made(), NOW, NOW + 9 * D)).toBe(NOW + 3 * D); // calculado con mucha anticipación
   });
 });
 

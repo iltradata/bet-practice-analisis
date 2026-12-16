@@ -6,7 +6,7 @@ import { fixtureRef, useAnalyses } from '../analysis';
 import { MARKET_BY_ID, STREAKS, currentStreak, type StreakDef } from '../engine';
 import { useStudio } from '../store';
 import { CountryStrip } from './shared';
-import { DateNav, Empty, Logo, Notice, dateKey, go, hour, pct, odd, stamp, tone } from '../ui';
+import { DateNav, Empty, Logo, MissingSeasons, Notice, dateKey, go, hour, pct, odd, stamp, tone } from '../ui';
 
 const TREND_MARKETS = ['over25', 'btts_yes', 'ht_over05', 'home_win', 'over15', 'away_win'];
 const DEFAULT_LEAGUE_LIMIT = 12;
@@ -70,6 +70,7 @@ export function Dashboard() {
         <span className="st-hint">Actualizado {stamp(fx.updatedAt)}{fx.stale ? ' · COPIA GUARDADA (NO ACTUAL)' : ''}</span>
       </div>
       {fx.error && <Notice kind={fx.stale ? 'warn' : 'error'}>{fx.error}</Notice>}
+      <MissingSeasons hist={hist} />
 
       <section className="st-section">
         <h2 className="st-h2">Partidos por país</h2>

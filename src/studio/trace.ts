@@ -1,10 +1,11 @@
 // Trazabilidad de datos en este navegador: de dónde salió cada lectura del día.
-//   cache = copia guardada vigente · missing = no estaba · expired = estaba vencida · manual = actualización pedida
+//   cache = copia de este navegador · central = copia central del servidor (sin consultar a API-Football)
+//   missing = no estaba · expired = estaba vencida · manual = actualización pedida
 //   error = la consulta falló · stale = se mostró una copia vencida porque la consulta falló.
 // missing + expired + manual = pedidos al backend propio; cuántos llegaron a API-Football lo informa el backend (/cache-stats).
 import { getValue, setValue } from '../storage';
 
-export type TraceKind = 'cache' | 'missing' | 'expired' | 'manual' | 'error' | 'stale';
+export type TraceKind = 'cache' | 'central' | 'missing' | 'expired' | 'manual' | 'error' | 'stale';
 export type TraceLane = 'fixtures' | 'history' | 'scan' | 'odds' | 'stats' | 'leagues';
 export type Trace = { day: string; counts: Partial<Record<TraceLane, Partial<Record<TraceKind, number>>>> };
 export const LANE_LABELS: Record<TraceLane, string> = {

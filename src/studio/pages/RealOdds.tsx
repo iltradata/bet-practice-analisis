@@ -5,7 +5,7 @@ import { useFixtures } from '../data';
 import { useAnalyses } from '../analysis';
 import { DEFAULT_PROFILE, MARKETS, SAMPLE_LABELS, VENUE_LABELS, type RealOddsProfile, type SampleMode, type VenueSel } from '../engine';
 import { uid, useStudio } from '../store';
-import { Empty, Loading, Notice, dateKey, hour, odd, pct, tone } from '../ui';
+import { Empty, Loading, MissingSeasons, Notice, dateKey, hour, odd, pct, tone } from '../ui';
 
 export function RealOdds() {
   const { profiles, saveProfiles, settings, updateSettings, notify } = useStudio();
@@ -95,6 +95,7 @@ function Preview({ profile }: { profile: RealOddsProfile }) {
           {upcoming.map(f => <option key={f.id} value={f.id}>{hour(f.date)} · {f.home_team.name} – {f.away_team.name} ({f.competition})</option>)}
         </select>
       )}
+      {fixture && <MissingSeasons hist={hist} />}
       {fixture && hist.pending > 0 && <Loading label="Cargando muestras…" />}
       {fixture && a?.ready && (
         <table className="st-dtable">
@@ -106,7 +107,7 @@ function Preview({ profile }: { profile: RealOddsProfile }) {
           })}</tbody>
         </table>
       )}
-      {fixture && !hist.pending && !a?.ready && <Empty title="Sin históricos para este partido" />}
+      {fixture && !hist.pending && !hist.missing && !a?.ready && <Empty title="Sin históricos para este partido" />}
       {fx.error && <Notice kind="error">{fx.error}</Notice>}
     </div>
   );

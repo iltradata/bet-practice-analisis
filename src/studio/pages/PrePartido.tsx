@@ -3,7 +3,8 @@
 // Para no gastar consultas, solo se calculan las ligas elegidas (países, ligas o favoritas del perfil).
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { realApi, statusKind, type RealAnalysis, type RealOdds } from '../../realApi';
-import { cachedOdds, cachedScanner, inspectPlan, isCachedLocally, loadFixtures, loadLeagues, loadOdds, loadScanner, renewHistory, restoreOdds, savedScanners, useFixtures, useHistories, type Saved, type StudioFixture } from '../data';
+import { cachedOdds, cachedScanner, inspectPlan, isCachedLocally, loadFixtures, loadLeagues, loadOdds, loadScanner, renewHistory, restoreOdds, savedDate, savedOdds, savedScanners, useFixtures, useHistories, type Saved, type StudioFixture } from '../data';
+import { METHODOLOGY, archiveCompetition, prefetchOdds, type CompetitionSnapshot } from '../central';
 import { parseUsage, refreshUsage } from '../usage';
 import { planDay, runDay, splitDay, summarize, withHistories, type CompetitionKind, type DayPlan, type DayProgress, type DayWork } from '../dayAnalysis';
 import {
@@ -119,6 +120,7 @@ export function PrePartido({ route }: { route: Route }) {
   // ACTUALIZAR (la lista) y «Cargar históricos faltantes» (las temporadas que no estén guardadas).
   const [listVersion, setListVersion] = useState(0);
   const [ask, setAsk] = useState<AnalyzeOptions | null>(null);
+  const [lastOdds, setLastOdds] = useState<Map<number, Saved<RealOdds>>>(new Map());
   const [missingDate, setMissingDate] = useState<string | null>(null);
   const fx = useFixtures(date, refresh, true, listVersion);
   const [tab, setTab] = useState<StatusTab>('all');
@@ -252,6 +254,31 @@ export function PrePartido({ route }: { route: Route }) {
     return out;
   }, [base, scope, hist.status, indexFor, profile, user, critSet, kindOf, universe]);
 
+  // Con los históricos completos, el resultado de MISMA COMPETICIÓN de los partidos analizados queda archivado con su muestra.
+  // Siempre los siete criterios equiponderados, sin depender del perfil elegido. No consulta nada.
+  const archived = useRef<unknown>(null);
+  useEffect(() => {
+    if (day?.running || hist.pending || !hist.histories.size || archived.current === hist.histories) return;
+    const timer = window.setTimeout(() => {
+      archived.current = hist.histories;
+      const at = new Date().toISOString();
+      const done = fx.items.filter(f => analyzedIds.has(f.id) && f.league_id != null && f.league_season != null && f.home_team.id != null && f.away_team.id != null);
+      const snaps = done.flatMap((f): CompetitionSnapshot[] => {
+        const seasons = competitionSeasons(f.league_season!, kindOf(f.league_id));
+        const used = seasons.map(s => hist.histories.get(`${f.league_id}:${s}`));
+        if (!used.every(Boolean)) return [];
+        const c = criteriaFor(indexFor(f), f.home_team.id!, f.away_team.id!, Date.parse(f.date), MARKET_BY_ID.get(TABLE_MARKET)!, SEVEN_CRITERIA, seasons);
+        return [{
+          fixture_id: f.id, methodology: METHODOLOGY, league_id: f.league_id!, seasons, calculated_at: at, updated_at: at, average: c.avg,
+          values: c.items.map(i => ({ key: i.key, n: i.n, hits: i.hits, size: i.size, fixtures: i.matches.map(m => m.id) })),
+          histories: used.map(h => ({ key: `hist:${h!.leagueId}:${h!.season}`, saved_at: h!.savedAt })),
+        }];
+      });
+      void archiveCompetition(snaps, done).catch(() => undefined);
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [day?.running, hist.pending, hist.histories, fx.items, analyzedIds, indexFor, kindOf]);
+
   // Solo las casas autorizadas y el mercado exacto; «mejor cuota» = precio decimal más alto entre ellas.
   const bestFor = useCallback((fid: number, marketId: string): { house: House; odd: number } | null => {
     const m = MARKET_BY_ID.get(marketId);
@@ -259,10 +286,16 @@ export function PrePartido({ route }: { route: Route }) {
   }, [odds, book]);
   const scannerOf = (fid: number) => { const a = scan.get(fid); return a === 'error' ? 'error' as const : a ?? null; };
 
-  /** Fecha del análisis mostrado si es una copia de más de 24 h; null si está vigente o no hay. */
+  /** Último precio guardado de un partido sin cuota vigente. No entra en ningún cálculo ni orden. */
+  const lastOddOf = (fid: number): string | undefined => {
+    const s = lastOdds.get(fid);
+    const q = s?.expired ? pickQuote(houseQuotes(s.data, MARKET_BY_ID.get(main)!), book) : null;
+    return q ? `Última cuota guardada: ${q.house.label} ${odd(q.odd)} (${dateTime(s!.data.updated_at)}). No es el precio actual.` : undefined;
+  };
+  /** Fecha del análisis mostrado si tiene más de un día o puede actualizarse; null si está vigente o no hay. */
   const oldScanAt = (fid: number): string | null => {
     const s = savedScan.get(fid);
-    return s?.expired && scan.get(fid) === s.data ? s.data.updated_at : null;
+    return s && scan.get(fid) === s.data ? savedDate(s) : null;
   };
   const oldScans = base.map(f => oldScanAt(f.id)).filter((x): x is string => !!x).sort();
 
@@ -312,12 +345,15 @@ export function PrePartido({ route }: { route: Route }) {
     const ids = fx.items.map(f => f.id);
     if (!ids.length) return;
     let alive = true;
-    void savedScanners(ids).then(m => {
+    // Primero lo de este navegador; enseguida, lo que la copia central tenga de más. Nada de esto consulta a API-Football.
+    const put = (m: Map<number, Saved<RealAnalysis>>) => {
       if (!alive || !m.size) return;
       setSavedScan(prev => mergeMap(prev, m));
       setScan(prev => mergeMap(prev, new Map([...m].map(([id, s]) => [id, s.data]))));
-    });
-    void restoreOdds(ids).then(m => { if (alive && m.size) setOdds(prev => mergeMap(prev, m)); });
+    };
+    void savedScanners(ids, put).then(put);
+    const quote = (m: Map<number, RealOdds>) => { if (alive && m.size) setOdds(prev => mergeMap(prev, m)); };
+    void restoreOdds(ids, quote).then(quote).then(() => savedOdds(ids)).then(m => { if (alive) setLastOdds(m); });
     return () => { alive = false; };
   }, [fx.items]);
   const planFor = useCallback((items: StudioFixture[]) => planDay(
@@ -350,6 +386,9 @@ export function PrePartido({ route }: { route: Route }) {
       if (ctrl.signal.aborted) return;
       if (now) { work = { ...work, odds: work.odds.filter(id => now.has(id)) }; setListVersion(v => v + 1); }
     }
+    void navigator.storage?.persist?.().catch(() => false); // que el navegador no descarte lo guardado por falta de espacio
+    await prefetchOdds(date, work.odds);
+    if (ctrl.signal.aborted) return;
     const final = await runDay(work, { loadHistory: renewHistory, loadScanner, loadOdds, isCached: isCachedLocally }, ctrl.signal, p => {
       if (ctrl.signal.aborted && dayAbort.current !== ctrl) return;
       setDay(p);
@@ -523,14 +562,14 @@ export function PrePartido({ route }: { route: Route }) {
           </p>
           {(fx.old || oldScans.length > 0 || hist.oldest) && (
             <p className="bp-note" role="status">
-              Datos guardados en este navegador, mostrados sin consultar la API.
+              Datos guardados, mostrados sin consultar la API.
               {fx.old && fx.updatedAt && ` Lista de partidos: ${dateTime(fx.updatedAt)}.`}
-              {oldScans.length > 0 && ` ${oldScans.length} análisis de más de 24 h, desde ${dateTime(oldScans[0])}.`}
+              {oldScans.length > 0 && ` ${oldScans.length} análisis de días anteriores o con partidos nuevos en su muestra, desde ${dateTime(oldScans[0])}.`}
               {hist.oldest && ` Históricos desde ${dateTime(hist.oldest)}.`}
             </p>
           )}
           {missingSeasons > 0 && (
-            <p className="bp-note">Faltan {missingSeasons} temporadas en este navegador.{' '}
+            <p className="bp-note">Faltan {missingSeasons} temporadas de históricos.{' '}
               <button type="button" className="bp-a" onClick={() => setMissingDate(date)} title="Consulta solo las temporadas que no están guardadas">Cargar históricos faltantes (hasta {missingSeasons} consultas)</button>
             </p>
           )}
@@ -557,7 +596,7 @@ export function PrePartido({ route }: { route: Route }) {
                   inScope={scope.some(s => s.id === r.fx.id) && !historyKeys([r.fx], loadMode, kindOf).some(k => hist.status.get(`${k.leagueId}:${k.season}`) === 'missing')} pending={hist.pending > 0}
                   onMatches={() => setModal({ kind: 'matches', fx: r.fx })} onSample={() => setModal({ kind: 'sample', fx: r.fx })} onComp={() => setModal({ kind: 'comp', fx: r.fx })}
                   onOpen={() => go(`tendencias?date=${date}&fixture=${r.fx.id}`)} onBet={() => setBetFor(r.fx)}
-                  show={{ ppg: settings.showPpg, book: settings.showBook, value: settings.showValue }} noOdds={noOddsReason(odds.get(r.fx.id), MARKET_BY_ID.get(main)!, { error: oddsErr.has(r.fx.id), started: r.fx.status.short !== 'NS' && r.fx.status.short !== 'TBD', kickoff: Date.parse(r.fx.date) })} />
+                  show={{ ppg: settings.showPpg, book: settings.showBook, value: settings.showValue }} noOdds={noOddsReason(odds.get(r.fx.id), MARKET_BY_ID.get(main)!, { error: oddsErr.has(r.fx.id), started: r.fx.status.short !== 'NS' && r.fx.status.short !== 'TBD', kickoff: Date.parse(r.fx.date) })} lastOdd={lastOddOf(r.fx.id)} />
               ))}
             </div>
           </div>
@@ -572,7 +611,7 @@ export function PrePartido({ route }: { route: Route }) {
         const season = pf.league_season ?? 0;
         return (
           <BpModal title={`Escáner · ${pf.home_team.name} vs ${pf.away_team.name}`} onClose={() => dispatchPanel({ type: 'close' })} wide>
-            <ScannerPanel fx={pf} saved={oldScanAt(pf.id) ? savedScan.get(pf.id)?.data : undefined} onLoaded={a => setScan(prev => new Map(prev).set(pf.id, a))}
+            <ScannerPanel fx={pf} saved={savedScan.get(pf.id)?.data} onLoaded={a => setScan(prev => new Map(prev).set(pf.id, a))}
               competition={{ name: competitionEs(pf.league_id, pf.competition), seasons: competitionSeasons(season, kindOf(pf.league_id)), market: marketOrDefault(main), result: prow?.crit ?? null,
                 index: indexFor(pf), t: Date.parse(pf.date), homeId: pf.home_team.id ?? -1, awayId: pf.away_team.id ?? -1 }} />
           </BpModal>
@@ -794,11 +833,11 @@ export function SearchList({ items, selected, onToggle }: { items: { id: string;
   );
 }
 
-export function MatchRow({ r, cols, markets, stats, streaks, htMin, universe, fav, favTitle, onFav, best, scanner, scannerSavedAt, onScanner, inScope, pending, onMatches, onSample, onComp, onOpen, show, noOdds }: {
+export function MatchRow({ r, cols, markets, stats, streaks, htMin, universe, fav, favTitle, onFav, best, scanner, scannerSavedAt, onScanner, inScope, pending, onMatches, onSample, onComp, onOpen, show, noOdds, lastOdd }: {
   show: { ppg: boolean; book: boolean; value: boolean }; r: Row; cols: string; markets: string[]; stats: string[]; streaks: string[]; htMin: number | null; universe: StreakUniverse; fav: boolean; favTitle?: string; onFav: () => void;
-  scanner: RealAnalysis | 'error' | null; /** Fecha del análisis si es una copia de más de 24 h. */ scannerSavedAt?: string | null; onScanner: () => void; onComp: () => void;
+  scanner: RealAnalysis | 'error' | null; /** Fecha del análisis si tiene más de un día o puede actualizarse. */ scannerSavedAt?: string | null; onScanner: () => void; onComp: () => void;
   best: (fid: number, marketId: string) => { house: House; odd: number } | null; inScope: boolean; pending: boolean;
-  onMatches: () => void; onSample: () => void; onOpen: () => void; onBet?: () => void; noOdds: NoOddsReason;
+  onMatches: () => void; onSample: () => void; onOpen: () => void; onBet?: () => void; noOdds: NoOddsReason; /** Último precio guardado, ya vencido: solo informativo. */ lastOdd?: string;
 }) {
   const f = r.fx;
   const k = statusKind(f.status.short);
@@ -842,7 +881,7 @@ export function MatchRow({ r, cols, markets, stats, streaks, htMin, universe, fa
                 </span>
               : noOdds === 'started' || noOdds === 'not_requested'
                 ? <span className="bp-muted" title={NO_ODDS_TEXT[noOdds]}>— —</span>
-                : <span className="bp-na" title={NO_ODDS_TEXT[noOdds]}>SIN CUOTA DISPONIBLE</span>}</div>}
+                : <span className="bp-na" title={lastOdd ? `${NO_ODDS_TEXT[noOdds]} ${lastOdd}` : NO_ODDS_TEXT[noOdds]}>SIN CUOTA DISPONIBLE</span>}</div>}
           </div>
         );
       })}
@@ -884,7 +923,7 @@ export function MatchRow({ r, cols, markets, stats, streaks, htMin, universe, fa
               {r.crit.items.map(c => <i key={c.key} className={c.pass == null ? 'u' : c.pass ? 'p' : 'f'}>{c.pass == null ? '◌' : c.pass ? '●' : '○'}</i>)}
             </span>
           )}
-          {scannerSavedAt && <small className="bp-muted" title="Análisis guardado hace más de 24 h. Se muestra sin consultar la API.">Guardado {dateTime(scannerSavedAt)}</small>}
+          {scannerSavedAt && <small className="bp-muted" title="Análisis guardado. Se muestra sin consultar la API; ANALIZAR permite recalcularlo.">Guardado {dateTime(scannerSavedAt)}</small>}
           <div className="bp-crit-act">
             <button type="button" className="bp-pill sm" onClick={onMatches} disabled={!r.ready || r.saved} aria-label="Partidos jugados de cada equipo">Partidos</button>
             <button type="button" className="bp-pill sm" onClick={onSample} disabled={!r.ready || r.saved} aria-label="Partidos usados en la cuota justa">Muestra</button>

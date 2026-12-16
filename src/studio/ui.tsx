@@ -71,6 +71,14 @@ export function Notice({ kind = 'info', children }: { kind?: 'info' | 'warn' | '
   return <div className={`st-notice ${kind}`}><Info size={14} /><div>{children}</div></div>;
 }
 
+/** Temporadas que no están guardadas en ningún lado: se piden solo si el usuario lo decide. */
+export function MissingSeasons({ hist }: { hist: { missing: number; loadMissing: () => void } }) {
+  if (!hist.missing) return null;
+  const n = hist.missing;
+  return <p className="bp-note" role="status">{n === 1 ? 'Falta 1 temporada' : `Faltan ${n} temporadas`} de históricos.{' '}
+    <button type="button" className="bp-a" onClick={hist.loadMissing}>Cargar (hasta {n} {n === 1 ? 'consulta' : 'consultas'})</button></p>;
+}
+
 export function Loading({ label = 'Cargando…' }: { label?: string }) {
   return <div className="st-loading"><Loader2 size={16} className="spin" /> {label}</div>;
 }

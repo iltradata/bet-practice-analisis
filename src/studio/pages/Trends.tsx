@@ -1,14 +1,16 @@
 // TENDENCIAS: cómo llegan local y visitante al partido, con sus últimos diez partidos oficiales válidos.
 // General: universo del Escáner (todas las competiciones oficiales, sin amistosos) reutilizando su análisis (una consulta por partido, en caché).
 // Misma competición: históricos de la competición exacta del partido (en caché). No modifica las frecuencias del Escáner.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { RealAnalysis } from '../../realApi';
-import { loadLeagues, loadScanner, cachedScanner, savedScanners, useFixtures, useHistories, type StudioFixture } from '../data';
+import { loadLeagues, loadScanner, cachedScanner, savedScanners, useFixtures, useSavedHistories, type StudioFixture } from '../data';
 import { buildLeagueIndexes, leagueIndex } from '../engine';
 import { competitionSeasons } from '../prematch';
 import { competitionEs, countryEs } from '../competitions';
 import { TREND_SIZE, summarizeTrend, trendFromAnalysis, trendFromHistory, type TrendMatch, type TrendStat, type TrendSummary } from '../trends';
-import { Logo, dateKey, dateTime, hour, shiftDate, shortDate, type Route } from '../ui';
+import { CALLS_PER_SCAN } from '../dayAnalysis';
+import { refreshUsage } from '../usage';
+import { Logo, MissingSeasons, dateKey, dateTime, hour, shiftDate, shortDate, type Route } from '../ui';
 
 type Universe = 'general' | 'competition';
 const EXTRA = ['Remates totales', 'Remates al arco', 'Córners', 'Tarjetas'];
@@ -63,16 +65,25 @@ function GeneralTrends({ fx }: { fx: StudioFixture }) {
     if (c) return;
     let alive = true;
     setLoading(true);
-    // Un análisis guardado se muestra aunque tenga más de 24 h; solo se consulta si no existe.
-    savedScanners([fx.id]).then(m => m.get(fx.id)?.data ?? loadScanner(fx.id)).then(r => { if (alive) setA(r); }).catch(e => { if (alive) setErr((e as Error).message); }).finally(() => { if (alive) setLoading(false); });
+    // Se muestra el análisis guardado, tenga la fecha que tenga. Si no existe, se calcula solo cuando el usuario lo pide.
+    savedScanners([fx.id]).then(m => { if (alive) setA(m.get(fx.id)?.data ?? null); }).finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   }, [fx.id]);
+  const now = useRef(fx.id); now.current = fx.id;
+  const calculate = () => {
+    const id = fx.id;
+    setLoading(true); setErr('');
+    loadScanner(id).then(r => { if (now.current === id) setA(r); }).catch(e => { if (now.current === id) setErr((e as Error).message); }).finally(() => { if (now.current === id) setLoading(false); refreshUsage(); });
+  };
   const home = useMemo(() => trendFromAnalysis(a, 'home', fx.home_team.name), [a, fx.home_team.name]);
   const away = useMemo(() => trendFromAnalysis(a, 'away', fx.away_team.name), [a, fx.away_team.name]);
   return (
+    <>
+    {!a && !loading && <p className="bp-note" role="status">Este partido todavía no tiene análisis guardado. <button type="button" className="bp-a" onClick={calculate}>Calcular (≈ {CALLS_PER_SCAN} consultas)</button></p>}
     <TrendView fx={fx} home={home} away={away} loading={loading} error={err}
       scope="GENERAL · todas las competiciones oficiales (sin amistosos), universo del Escáner"
       note={[a && Date.now() - Date.parse(a.updated_at) > 24 * 3600_000 ? `Análisis guardado el ${dateTime(a.updated_at)}.` : '', a?.data_status === 'partial' ? 'El Escáner informó muestra parcial para este partido.' : ''].filter(Boolean).join(' ') || null} />
+    </>
   );
 }
 
@@ -85,15 +96,18 @@ function CompetitionTrends({ fx }: { fx: StudioFixture }) {
   }, [fx.league_id]);
   const seasons = useMemo(() => (fx.league_season != null && kind ? competitionSeasons(fx.league_season, kind) : []), [fx.league_season, kind]);
   const keys = useMemo(() => (fx.league_id == null ? [] : seasons.map(s => ({ leagueId: fx.league_id as number, season: s }))), [fx.league_id, seasons]);
-  const hist = useHistories(keys, 'missing');
+  const hist = useSavedHistories(keys);
   const index = useMemo(() => leagueIndex(buildLeagueIndexes(hist.matches), fx.league_id), [hist.matches, fx.league_id]);
   const t = Date.parse(fx.date);
   const name = competitionEs(fx.league_id, fx.competition);
   const home = useMemo(() => (fx.home_team.id == null ? [] : trendFromHistory(index, fx.home_team.id, t, seasons, name)), [index, fx.home_team.id, t, seasons, name]);
   const away = useMemo(() => (fx.away_team.id == null ? [] : trendFromHistory(index, fx.away_team.id, t, seasons, name)), [index, fx.away_team.id, t, seasons, name]);
   return (
+    <>
+    <MissingSeasons hist={hist} />
     <TrendView fx={fx} home={home} away={away} loading={!kind || hist.pending > 0} error=""
       scope={`MISMA COMPETICIÓN · solo ${name} · ${kind === 'cup' ? 'copa: temporada actual y 4 anteriores' : 'liga: temporada actual y anterior'}`} note={hist.oldest ? `Históricos guardados el ${dateTime(hist.oldest)}.` : null} />
+    </>
   );
 }
 

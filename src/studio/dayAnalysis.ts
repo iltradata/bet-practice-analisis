@@ -55,8 +55,9 @@ export function planDay(fixtures: DayFixture[], kindOf: (leagueId: number) => Co
 /** Lo guardado de una jornada: clave → ¿venció? Si la clave no está, no hay registro. */
 export type SavedState = { scans: Map<number, boolean>; odds: Map<number, boolean>; histories: Map<string, boolean> };
 export type DayWork = { plan: DayPlan; calls: number };
-/** Consultas aproximadas por análisis nuevo: partido, H2H y, por equipo, sus temporadas y unas dos temporadas de partidos. */
-export const CALLS_PER_SCAN = 8;
+/** Consultas aproximadas por análisis nuevo: H2H y, por equipo, sus temporadas y unas dos temporadas de partidos.
+ *  El partido sale de la lista del día ya guardada. */
+export const CALLS_PER_SCAN = 7;
 const work = (all: DayPlan, scans: number[], histories: DayPlan['histories'], odds: number[]): DayWork => {
   const s = new Set(scans); const o = new Set(odds); const h = new Set(histories.map(x => `${x.leagueId}:${x.season}`));
   return {

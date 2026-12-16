@@ -1,7 +1,7 @@
 // Análisis de jornada: plan deduplicado, carriles, reintentos, límites, cancelación y parciales (todo simulado).
 import { describe, expect, it, vi } from 'vitest';
 import { RealApiError } from '../realApi';
-import { classify, competitionSeasonsFor, planDay, runDay, splitDay, summarize, withHistories, type DayFixture } from './dayAnalysis';
+import { CALLS_PER_SCAN, classify, competitionSeasonsFor, planDay, runDay, splitDay, summarize, withHistories, type DayFixture } from './dayAnalysis';
 import { competitionSeasons } from './prematch';
 
 const fx = (id: number, leagueId: number, status = 'NS', season = 2026): DayFixture => ({ id, leagueId, season, status });
@@ -34,8 +34,8 @@ describe('protección de lo guardado', () => {
     expect(s.missing.plan.histories.some(h => h.leagueId === 140)).toBe(false);
     expect(s.odds.plan).toMatchObject({ scans: [], histories: [], odds: [1, 2] });
     expect(s.recalc.plan).toMatchObject({ scans: [1], odds: [], histories: [{ leagueId: 140, season: 2026 }] });
-    expect(s.missing.calls).toBe(2 * 8 + s.missing.plan.histories.length + 1);
-    expect(s.recalc.calls).toBe(9);
+    expect(s.missing.calls).toBe(2 * CALLS_PER_SCAN + s.missing.plan.histories.length + 1);
+    expect(s.recalc.calls).toBe(CALLS_PER_SCAN + 1);
     const more = withHistories(s.missing, all, s.recalc.plan.histories);
     expect(more.calls).toBe(s.missing.calls + 1);
     expect(more.plan.scans).toEqual([2, 3]);

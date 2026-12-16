@@ -3,7 +3,7 @@ import {
   MARKET_BY_ID, buildLeagueIndexes, buildTeamIndex, estimate, leagueIndex, ppg, seasonsFor, teamSample,
   type FixtureRef, type MarketEstimate, type RealOddsProfile, type TeamIndex,
 } from './engine';
-import { useHistories, type HistoriesState, type StudioFixture } from './data';
+import { useSavedHistories, type StudioFixture } from './data';
 
 export function fixtureRef(fx: StudioFixture): FixtureRef | null {
   if (fx.home_team.id == null || fx.away_team.id == null || fx.league_season == null) return null;
@@ -30,10 +30,10 @@ export type FixtureAnalysis = {
   awayPpg: number | null;
 };
 
-/** Históricos + índice + estimaciones para un conjunto de partidos y mercados. */
+/** Históricos guardados (los que falten se piden con `hist.loadMissing`) + índice + estimaciones para un conjunto de partidos y mercados. */
 export function useAnalyses(fixtures: StudioFixture[], profile: RealOddsProfile, marketIds: string[]) {
   const keys = useMemo(() => historyKeys(fixtures, profile), [fixtures, profile]);
-  const hist: HistoriesState = useHistories(keys);
+  const hist = useSavedHistories(keys);
   const index: TeamIndex = useMemo(() => buildTeamIndex(hist.matches), [hist.matches]);
   // Cálculos por partido: solo con la competición del partido (liga y copa no se mezclan).
   const indexes = useMemo(() => buildLeagueIndexes(hist.matches), [hist.matches]);

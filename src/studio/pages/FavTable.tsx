@@ -2,7 +2,7 @@
 // seleccionó cada partido. Por jugar = datos actuales; terminado = datos guardados al seleccionarlo.
 import { useEffect, useMemo, useReducer, useState, type ReactNode } from 'react';
 import { statusKind, type RealAnalysis, type RealOdds } from '../../realApi';
-import { restoreOdds, savedScanners, useHistories, type Saved, type StudioFixture } from '../data';
+import { noteKickoffs, restoreOdds, savedDate, savedScanners, useHistories, type Saved, type StudioFixture } from '../data';
 import { MARKET_BY_ID, buildLeagueIndexes, leagueIndex } from '../engine';
 import { HOUSES, houseQuotes, noOddsReason, pickQuote, type House } from '../bookmakers';
 import { SEVEN_CRITERIA, STANDARD_CRITERIA, competitionSeasons, marketOrDefault } from '../prematch';
@@ -32,11 +32,11 @@ export function rowFor(f: StudioFixture, live: TableRow): TableRow {
 }
 
 /** Análisis del Escáner de un favorito. Terminado: si el guardado venció, manda el registrado al seleccionarlo.
- *  `savedAt` = fecha de la copia cuando tiene más de 24 h y el partido sigue abierto. */
+ *  `savedAt` = fecha de la copia cuando tiene más de un día o puede actualizarse, y el partido sigue abierto. */
 export function favAnalysis(f: StudioFixture, saved: Saved<RealAnalysis> | undefined): { data: RealAnalysis | null; savedAt: string | null } {
   const snap = (lastSnapshot(f)?.scan ?? null) as RealAnalysis | null;
   if (!saved || (saved.expired && !isOpen(f) && snap)) return { data: snap, savedAt: null };
-  return { data: saved.data, savedAt: saved.expired && isOpen(f) ? saved.data.updated_at : null };
+  return { data: saved.data, savedAt: isOpen(f) ? savedDate(saved) : null };
 }
 
 export function StrategyTags({ f, onOpen }: { f: StudioFixture; onOpen?: () => void }) {
@@ -62,9 +62,13 @@ export function FavTable({ items, version, result }: { items: StudioFixture[]; v
   useEffect(() => {
     let alive = true;
     const list = ids ? ids.split(',').map(Number) : [];
-    void savedScanners(list).then(m => { if (alive) setScan(m); });
-    void restoreOdds(list).then(m => { if (alive) setOdds(m); });
+    noteKickoffs(shown);
+    const put = (m: Map<number, Saved<RealAnalysis>>) => { if (alive) setScan(m); };
+    void savedScanners(list, put).then(put);
+    const quote = (m: Map<number, RealOdds>) => { if (alive) setOdds(m); };
+    void restoreOdds(list, quote).then(quote);
     return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ids, version]);
 
   // Históricos por liga (solo los guardados): los por jugar y los terminados que no tienen captura.
@@ -92,8 +96,8 @@ export function FavTable({ items, version, result }: { items: StudioFixture[]; v
     <div className="bp-content bp-favs">
       {(old.length > 0 || hist.oldest || missing > 0) && (
         <p className="bp-note" role="status">
-          Datos guardados en este navegador, mostrados sin consultar la API.
-          {old.length > 0 && ` ${old.length} análisis de más de 24 h, desde ${dateTime(old[0])}.`}
+          Datos guardados, mostrados sin consultar la API.
+          {old.length > 0 && ` ${old.length} análisis de días anteriores o con partidos nuevos en su muestra, desde ${dateTime(old[0])}.`}
           {hist.oldest && ` Históricos desde ${dateTime(hist.oldest)}.`}
           {missing > 0 && ` Faltan ${missing} temporadas: se piden con «Actualizar».`}
         </p>
@@ -133,7 +137,7 @@ export function FavTable({ items, version, result }: { items: StudioFixture[]; v
       {items.length > limit && <div className="bp-more"><button type="button" className="bp-pill" onClick={() => setLimit(l => l + STEP)}>Mostrar {Math.min(STEP, items.length - limit)} más ({items.length - limit} restantes)</button></div>}
       {pf && (
         <BpModal title={`Escáner · ${pf.home_team.name} vs ${pf.away_team.name}`} onClose={() => dispatchPanel({ type: 'close' })} wide>
-          <ScannerPanel fx={pf} saved={scan.get(pf.id)?.expired === false ? undefined : analysisOf(pf).data ?? undefined} onLoaded={a => { if (a !== 'error') setScan(prev => new Map(prev).set(pf.id, { data: a, at: Date.now(), expired: false })); }}
+          <ScannerPanel fx={pf} saved={analysisOf(pf).data ?? undefined} onLoaded={a => { if (a !== 'error') setScan(prev => new Map(prev).set(pf.id, { data: a, at: Date.now(), expired: false })); }}
             competition={{ name: competitionEs(pf.league_id, pf.competition), seasons: competitionSeasons(pf.league_season ?? 0, kindOf(pf.league_id)), market: main, result: rows.get(pf.id)?.crit ?? null,
               index: indexFor(pf), t: Date.parse(pf.date), homeId: pf.home_team.id ?? -1, awayId: pf.away_team.id ?? -1 }} />
         </BpModal>

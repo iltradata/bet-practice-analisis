@@ -147,7 +147,7 @@ describe('ACTUALIZAR con protección', () => {
     const dialog = (startConfirm: boolean) => renderToStaticMarkup(<AnalyzeDialog o={{ ...split, all: plan, saved: 2, remaining: 100 }} listCall={0} title="Actualizar favoritos" startConfirm={startConfirm}
       results={{ matches: open.length, calls: dates.length, run: () => {} }} onRun={(_w: DayWork) => { throw new Error('no debe ejecutarse al dibujar'); }} onClose={() => {}} />);
     const html = dialog(false);
-    for (const t of ['Actualizar favoritos', 'Usar lo guardado', 'Actualizar solo cuotas (≈ 2 consultas)', 'Actualizar resultados y horarios (≈ 1 consulta)', 'Recalcular lo vencido… (≈ 17 consultas)', 'Te quedan 100 consultas']) expect(html).toContain(t);
+    for (const t of ['Actualizar favoritos', 'Usar lo guardado', 'Actualizar solo cuotas (≈ 2 consultas)', 'Actualizar resultados y horarios (≈ 1 consulta)', 'Recalcular lo vencido… (≈ 15 consultas)', 'Te quedan 100 consultas']) expect(html).toContain(t);
     expect(dialog(true)).toContain('<b>2 partidos</b>: vas a volver a calcular <b>2 análisis</b>');
     expect(splitDay(plan, none, now).recalc.calls).toBe(0);
   });

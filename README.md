@@ -56,14 +56,19 @@ La versión anterior (datos de demostración sintéticos) sigue disponible en `#
 
 | Endpoint | Uso | Caché backend |
 | --- | --- | --- |
-| `GET /api/v1/betpractice/fixtures` | Agenda por fecha (incluye `league_id`, `league_season`, `halftime`); `refresh=true` = actualización manual | Hoy ≤10 min (60 s con partidos en juego); próximos 30 min; pasados 24 h y 90 días una vez resueltos |
+| `GET /api/v1/betpractice/fixtures` | Agenda por fecha (incluye `league_id`, `league_season`, `halftime`); `refresh=true` = actualización manual | Hoy ≤10 min (60 s con partidos en juego); próximos 30 min; pasados 24 h y definitivo una vez resueltos |
 | `GET /api/v1/betpractice/league-history?league&season` | Partidos finalizados de una temporada (FT y HT) | En curso ≤24 h o hasta el próximo resultado (mínimo 6 h); cerrada y completa 90 días |
 | `GET /api/v1/betpractice/leagues` | Competiciones activas y temporada actual | 24 h |
 | `GET /api/v1/betpractice/odds?fixture_id` | Cuotas prepartido por casa | Hasta la próxima actualización del proveedor: 30 min a 3 h |
 | `GET /api/v1/betpractice/fixtures/{id}/stats` | Estadísticas HT por equipo | Según los históricos que usa |
+| `POST /api/v1/betpractice/central/read` · `/inventory` · `GET …/summary` | Copia central: lo ya calculado u obtenido, compartido entre sesiones | No consulta al proveedor |
+| `POST /api/v1/betpractice/central/import` | Subir lo guardado en un navegador (solo propietario) | No consulta al proveedor |
+| `POST /api/v1/betpractice/odds/prefetch` | Cuotas agrupadas por fecha; apagado salvo `BETPRACTICE_GROUPED_ODDS=1` en el servidor | — |
 | `GET /api/v1/betpractice/cache-stats` | Lecturas de caché y consultas reales del día | No consulta al proveedor |
 
 Todas pasan por `APIQuotaManager` y requieren sesión aprobada. Las respuestas se guardan en el servidor (`api_cache.sqlite3`, sobrevive a reinicios) y en IndexedDB; cada respuesta informa su vencimiento (`expires_at`). **Ajustes → Caché y consultas** muestra lo leído de caché y lo consultado de verdad. En el navegador: cola de 3 peticiones simultáneas con espaciado (≤4/s), deduplicación de peticiones en curso, caché en memoria e IndexedDB, y carga progresiva (históricos solo de la página visible; «Calcular todas» explícito para filtros globales). Una copia guardada se muestra como **COPIA GUARDADA (NO ACTUAL)** con su hora.
+
+**Orden de lectura:** memoria → IndexedDB → copia central del servidor → API-Football. Vencer no es borrar: lo guardado se muestra siempre con su fecha. Un análisis de las siete frecuencias no vence por reloj, sino cuando termina un partido anterior que entra en su muestra. Abrir, cambiar de fecha, filtrar o navegar no consulta al proveedor; lo que falta se informa y se pide con un botón (única excepción: la lista de una fecha que nadie abrió antes, 1 consulta). **Ajustes → Datos guardados** muestra lo que hay en el servidor y en el navegador; el propietario puede subir desde ahí lo que su navegador ya tenía (`src/studio/central.ts`).
 
 ## Limitaciones del proveedor / integración
 

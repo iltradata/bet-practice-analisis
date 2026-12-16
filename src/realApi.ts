@@ -123,7 +123,10 @@ export type RealTeamStats = {
 export type RealFixtureStats = { fixture_id: number; market: string; teams: RealTeamStats[] };
 
 /** Hoy (UTC), por endpoint del proveedor: lecturas de la caché compartida y consultas reales. */
-export type CacheStats = { day: string; totals: Record<string, number>; endpoints: Record<string, Record<string, number>>; stored_responses: number; stored_bytes: number };
+export type CacheStats = { day: string; totals: Record<string, number>; endpoints: Record<string, Record<string, number>>; stored_responses: number; stored_bytes: number;
+  /** Ausentes en servidores anteriores a la copia central. */
+  stale_responses?: number; previous_odds?: number; last_update?: string | null; limit_bytes?: number; over_limit?: boolean; file_bytes?: number; disk_free_bytes?: number;
+  /** ¿El archivo está en el volumen persistente? null = el servidor no lo informa. */ persistent?: boolean | null };
 
 export class RealApiError extends Error {
   constructor(message: string, readonly kind: 'connection' | 'provider' | 'rate_limit' | 'unauthorized', readonly retryAfter: number | null = null) {

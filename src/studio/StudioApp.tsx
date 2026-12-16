@@ -4,6 +4,7 @@ import type { AccessContext } from '../access/AccessGate';
 import { StudioProvider, useStudio } from './store';
 import { Loading, useRoute } from './ui';
 import { realApi } from '../realApi';
+import { setCentralWriter } from './central';
 import { USAGE_EVENT, parseUsage, usageLevel, usageText, type ApiUsage } from './usage';
 import { PrePartido } from './pages/PrePartido';
 import './studio.css';
@@ -42,6 +43,7 @@ function Shell({ access, apiBase }: { access: AccessContext; apiBase: string }) 
 
   // Usar BET PRACTICE no alcanza para administrar: lo decide el backend. Con la sesión administrativa vencida se pide la credencial.
   const canManage = access.me.is_admin || access.me.can_manage === true;
+  useEffect(() => setCentralWriter(canManage || access.me.owner === true), [canManage, access.me.owner]);
 
   return (
     <div className="studio">

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { HOUSES } from '../bookmakers';
 import { Star, Ticket } from 'lucide-react';
 import type { RealFixtureStats, RealOdds } from '../../realApi';
-import { loadLeagues, loadOdds, loadStats, useFixtures, useHistories, type LeagueInfo, type StudioFixture } from '../data';
+import { loadLeagues, loadOdds, loadStats, useFixtures, useSavedHistories, type LeagueInfo, type StudioFixture } from '../data';
 import { fixtureRef, useAnalyses } from '../analysis';
 import {
   MARKETS, MARKET_BY_ID, MARKET_GROUPS, SAMPLE_LABELS, STREAKS, VENUE_LABELS, averages, bookOddsFor, buildTeamIndex, currentStreak,
@@ -12,7 +12,7 @@ import {
 import { useStudio } from '../store';
 import { BetDialog } from './shared';
 import {
-  Bars, Empty, FormDots, LineChart, Loading, Logo, Notice, dateKey, go, hour, longDay, num, odd, pct, shortDate, signed, stamp, tone, type Route,
+  Bars, Empty, FormDots, LineChart, Loading, MissingSeasons, Logo, Notice, dateKey, go, hour, longDay, num, odd, pct, shortDate, signed, stamp, tone, type Route,
 } from '../ui';
 
 export function Explorer({ route }: { route: Route }) {
@@ -124,6 +124,7 @@ function FixtureView({ fixture, date }: { fixture: StudioFixture; date: string }
         {oddsState === 'error' && <Notice kind="error">{oddsError}</Notice>}
         {odds && !odds.bookmakers.length && <Notice kind="info">El proveedor no publica cuotas para este partido (respuesta vacía válida). La cuota justa sigue calculándose con los históricos.</Notice>}
         {hist.pending > 0 && <Loading label={`Cargando históricos (${keys.length - hist.pending}/${keys.length})…`} />}
+        <MissingSeasons hist={hist} />
         {[...hist.errors.values()].length > 0 && <Notice kind="warn">Algunas temporadas no se pudieron cargar: {[...hist.errors.values()].join(' · ')}</Notice>}
       </header>
 
@@ -232,13 +233,13 @@ function FormTab({ index, fixture, profile }: { index: TeamIndex; fixture: Studi
 
 function H2HTab({ fixture, baseIndex }: { fixture: StudioFixture; baseIndex: TeamIndex }) {
   const ref = fixtureRef(fixture)!;
-  // Al abrir la pestaña se cargan las 3 temporadas anteriores de la competición (las cerradas quedan en caché 7 días).
+  // Al abrir la pestaña se muestran las temporadas anteriores ya guardadas; las que falten se piden con su botón.
   const [depth, setDepth] = useState(3);
   const extraKeys = useMemo(
     () => (fixture.league_id != null ? Array.from({ length: depth }, (_, i) => ({ leagueId: fixture.league_id as number, season: ref.season - 1 - i })) : []),
     [depth, fixture.league_id, ref.season],
   );
-  const extra = useHistories(extraKeys);
+  const extra = useSavedHistories(extraKeys);
   const index = useMemo(() => {
     if (!extra.matches.length) return baseIndex;
     const byId = new Map<number, HistMatch>();
@@ -254,7 +255,8 @@ function H2HTab({ fixture, baseIndex }: { fixture: StudioFixture; baseIndex: Tea
   return (
     <section className="st-card">
       <div className="st-row between"><h3>Enfrentamientos directos (máx. 10, finalizados)</h3>
-        {depth === 3 && <button type="button" className="st-btn ghost sm" onClick={() => setDepth(6)}>Ampliar a 3 temporadas más (3 consultas)</button>}</div>
+        {depth === 3 && <button type="button" className="st-btn ghost sm" onClick={() => setDepth(6)}>Ampliar a 3 temporadas más</button>}</div>
+      <MissingSeasons hist={extra} />
       <p className="st-hint">Fuente: partidos de esta competición, temporada actual y {depth} anteriores. Muestra real: {h2h.length} partido(s){h2h.length < 10 ? ' (parcial)' : ''}. Orientado a {fixture.home_team.name}.</p>
       {extra.pending > 0 && <Loading label="Cargando temporadas anteriores…" />}
       <div className="st-kpis">{summary.map(s => <div key={s.m.id}><span>{s.m.label}</span><b>{pct(s.rate)}</b><small>n {s.n}</small></div>)}</div>
@@ -423,7 +425,7 @@ function LeagueMode({ route }: { route: Route }) {
 
 function LeagueView({ leagueId, season, currentSeason }: { leagueId: number; season: number; currentSeason: number }) {
   const keys = useMemo(() => [{ leagueId, season }], [leagueId, season]);
-  const hist = useHistories(keys);
+  const hist = useSavedHistories(keys);
   const h = hist.histories.get(`${leagueId}:${season}`);
   const matches = useMemo(() => h?.matches ?? [], [h]);
   const rates = useMemo(() => leagueMarketRates(matches), [matches]);
@@ -442,6 +444,7 @@ function LeagueView({ leagueId, season, currentSeason }: { leagueId: number; sea
         <button type="button" className="st-btn ghost sm" onClick={() => go('explorar/liga')}>Cambiar liga</button>
       </header>
       {status === 'loading' && <Loading label="Cargando temporada…" />}
+      <MissingSeasons hist={hist} />
       {status === 'error' && <Notice kind="error">{hist.errors.get(`${leagueId}:${season}`)}</Notice>}
       {status === 'ready' && !matches.length && <Notice kind="info">El proveedor no devolvió partidos finalizados para esta temporada.</Notice>}
       {matches.length > 0 && (

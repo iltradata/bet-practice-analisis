@@ -21,7 +21,7 @@ describe('panel de caché', () => {
     const html = renderToStaticMarkup(<CacheTables local={{ day: '2026-12-15', counts: { odds: { cache: 4, expired: 1 } } }}
       server={{ day: '2026-12-15', totals: {}, endpoints: { fixtures: { cache_hit: 40, shared: 2, provider_call: 3 } }, stored_responses: 9, stored_bytes: 1_048_576 }} />);
     expect(html).toContain('<td>42</td><td><b>3</b></td>');
-    expect(html).toContain('<th>Cuotas</th><td>4</td><td>0</td><td>1</td>');
+    expect(html).toContain('<th>Cuotas</th><td>4</td><td>0</td><td>0</td><td>1</td>');
     expect(renderToStaticMarkup(<CacheTables local={null} server="off" />)).toContain('no informó sus contadores');
   });
 });
