@@ -115,7 +115,7 @@ describe('buscador de competiciones en español', () => {
 
 describe('tabla principal', () => {
   it('siete columnas en el orden definitivo, solo Más de 0,5 HT', () => {
-    expect(TABLE_HEADERS).toEqual(['Partido', 'Más de 0,5 HT', 'Goles tot.', 'Goles 1T', 'HT Over 0,5', 'HT Under 0,5', 'Criterios']);
+    expect(TABLE_HEADERS).toEqual(['Partido', 'Análisis HT', 'Goles tot.', 'Goles 1T', 'HT Over 0,5', 'HT Under 0,5', 'Criterios']);
     expect(TABLE_MARKET).toBe('ht_over05');
     expect(TABLE_STATS).toEqual(['goals_total', 'goals_ht']);
     expect(TABLE_STREAKS).toEqual(['ht_over0.5', 'ht_under0.5']);

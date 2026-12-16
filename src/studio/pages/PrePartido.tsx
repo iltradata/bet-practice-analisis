@@ -36,7 +36,7 @@ const MAX_MARKETS = 10;
 export const TABLE_MARKET = 'ht_over05';
 export const TABLE_STATS = ['goals_total', 'goals_ht'];
 export const TABLE_STREAKS = ['ht_over0.5', 'ht_under0.5'];
-export const TABLE_HEADERS = ['Partido', 'Más de 0,5 HT', 'Goles tot.', 'Goles 1T', 'HT Over 0,5', 'HT Under 0,5', 'Criterios'];
+export const TABLE_HEADERS = ['Partido', 'Análisis HT', 'Goles tot.', 'Goles 1T', 'HT Over 0,5', 'HT Under 0,5', 'Criterios'];
 // Anchos mínimos por variable CSS: el modo compacto (≤1100 px) los reduce sin ocultar columnas.
 export const DEFAULT_SORT: SortKey = 'crit_avg';
 export const TABLE_COLS = 'var(--card-w, 250px) minmax(var(--w-mk, 168px), 1.25fr) minmax(var(--w-g, 64px), .7fr) minmax(var(--w-g, 64px), .7fr) minmax(var(--w-s, 104px), 1fr) minmax(var(--w-s, 104px), 1fr) minmax(var(--w-c, 236px), 1.7fr)';
@@ -520,22 +520,27 @@ export function PrePartido({ route }: { route: Route }) {
   return (
     <div>
       <div className="bp-daybar">
-        <button type="button" className="bp-pill bp-sq" aria-label="Día anterior" onClick={() => setDate(d => shiftDate(d, -1))}>◀</button>
-        <input type="date" value={date} onChange={e => e.target.value && setDate(e.target.value)} aria-label="Fecha" />
-        <button type="button" className="bp-pill bp-sq" aria-label="Día siguiente" onClick={() => setDate(d => shiftDate(d, 1))}>▶</button>
-        <button type="button" className={`bp-pill ${date === dateKey() ? 'on' : ''}`} onClick={() => setDate(dateKey())}>Hoy</button>
-        <button type="button" className="bp-pill" onClick={() => { setNow(Date.now()); setRefresh(r => r + 1); }} title="Volver a pedir los partidos del día">↻ Actualizar</button>
-        <button type="button" className={`bp-analyze ${day?.running ? 'running' : ''}`} disabled={!day?.running && (fx.loading || !plan.fixtures.length)} onClick={() => void analyzeDay()}
-          title={day?.running ? 'Cancelar el análisis en curso (lo ya obtenido se conserva)' : `Analiza los ${plan.fixtures.length} partidos de la fecha: Escáner (todas las competiciones), solo competición y cuotas de Más de 0,5 HT. Reutiliza todo lo ya guardado.`}>
-          {day?.running ? `■ ${day.done}/${day.total}` : 'ANALIZAR'}
-        </button>
-        <span className="bp-sep" />
-        <StatusChip on={tab === 'all'} onClick={() => setTab('all')} label="Todos" n={kinds.all} />
-        <StatusChip on={tab === 'pending'} onClick={() => { setNow(Date.now()); setTab('pending'); }} label="⏳ Por jugar" n={kinds.pending} />
+        <div className="bp-dgroup" role="group" aria-label="Fecha">
+          <button type="button" className="bp-pill bp-sq" aria-label="Día anterior" onClick={() => setDate(d => shiftDate(d, -1))}>◀</button>
+          <input type="date" value={date} onChange={e => e.target.value && setDate(e.target.value)} aria-label="Fecha" />
+          <button type="button" className="bp-pill bp-sq" aria-label="Día siguiente" onClick={() => setDate(d => shiftDate(d, 1))}>▶</button>
+          <button type="button" className={`bp-pill ${date === dateKey() ? 'on' : ''}`} onClick={() => setDate(dateKey())}>Hoy</button>
+        </div>
+        <div className="bp-dgroup seg" role="group" aria-label="Partidos">
+          <StatusChip on={tab === 'all'} onClick={() => setTab('all')} label="Todos" n={kinds.all} />
+          <StatusChip on={tab === 'pending'} onClick={() => { setNow(Date.now()); setTab('pending'); }} label="Por jugar" n={kinds.pending} />
+        </div>
         <button type="button" className={`bp-pill bp-chip-round ${showCountries || countries.length ? 'on' : ''}`} aria-expanded={showCountries} aria-controls="bp-countries"
           title={countries.length ? `Países elegidos: ${countries.map(countryEs).join(', ')}` : `Todos los países (${countryList.length} con partidos en la fecha)`} onClick={() => setShowCountries(v => !v)}>
           PAÍSES{countries.length ? ` (${countries.length})` : ''} {showCountries ? '▴' : '▾'}
         </button>
+        <div className="bp-dactions">
+          <button type="button" className="bp-pill bp-quiet" onClick={() => { setNow(Date.now()); setRefresh(r => r + 1); }} title="Volver a pedir los partidos del día">↻ Actualizar</button>
+          <button type="button" className={`bp-analyze ${day?.running ? 'running' : ''}`} disabled={!day?.running && (fx.loading || !plan.fixtures.length)} onClick={() => void analyzeDay()}
+          title={day?.running ? 'Cancelar el análisis en curso (lo ya obtenido se conserva)' : `Analiza los ${plan.fixtures.length} partidos de la fecha: Escáner (todas las competiciones), solo competición y cuotas de Más de 0,5 HT. Reutiliza todo lo ya guardado.`}>
+          {day?.running ? `■ ${day.done}/${day.total}` : 'ANALIZAR'}
+        </button>
+        </div>
       </div>
       {showCountries && (
         <div className="bp-countries" id="bp-countries">
@@ -552,14 +557,16 @@ export function PrePartido({ route }: { route: Route }) {
           </div>
         </div>
       )}
-      <Help />
       <div className="bp-layout">
         {sidebar}
         <section className="bp-content">
+          <div className="bp-chead">
           <p className="bp-summary">
-            Mostrando <b>{list.length}</b> partidos en <b>{listLeagues}</b> ligas (de un total de <b>{fx.items.length}</b> partidos en <b>{totalLeagues}</b> ligas) · perfil {user.name}
+            <b>{list.length}</b> partidos <i>·</i> <b>{listLeagues}</b> ligas <span>de un total de {fx.items.length} partidos en {totalLeagues} ligas · perfil {user.name}</span>
             {fx.loading && <small> · cargando…</small>}{hist.pending > 0 && <small> · calculando {hist.pending} temporadas…</small>}
           </p>
+          <Help />
+          </div>
           {(fx.old || oldScans.length > 0 || hist.oldest) && (
             <p className="bp-note" role="status">
               Datos guardados, mostrados sin consultar la API.
@@ -715,10 +722,12 @@ export function Section({ title, count, open, children }: { title: string; count
   );
 }
 
+/** El botón no forma parte del contenido que se abre: queda siempre en el mismo lugar y la explicación aparece debajo de la fila. */
 function Help() {
-  return (
-    <details className="bp-help">
-      <summary>ⓘ ¿Qué partidos usa?</summary>
+  const [open, setOpen] = useState(false);
+  return (<>
+    <button type="button" className="bp-help-btn" aria-expanded={open} aria-controls="bp-help" onClick={() => setOpen(v => !v)}>ⓘ ¿Qué partidos usa?</button>
+    <div className="bp-help" id="bp-help" hidden={!open}>
       <table>
         <thead><tr><th>Parte</th><th>Qué partidos</th></tr></thead>
         <tbody>
@@ -731,8 +740,8 @@ function Help() {
         </tbody>
       </table>
       <p>Solo partidos terminados antes del que se analiza. Si falta el marcador al descanso, ese partido no cuenta. Un equipo ascendido tiene menos partidos en la muestra.</p>
-    </details>
-  );
+    </div>
+  </>);
 }
 
 export function LeaguePicker({ items, selected, onChange }: { items: SearchItem[]; selected: number[]; onChange: (ids: number[]) => void }) {
@@ -841,23 +850,30 @@ export function MatchRow({ r, cols, markets, stats, streaks, htMin, universe, fa
 }) {
   const f = r.fx;
   const k = statusKind(f.status.short);
-  const time = k === 'live' ? `${f.status.elapsed ?? ''}' ${f.goals.home}-${f.goals.away}` : k === 'finished'
-    ? `${f.goals.home}-${f.goals.away}${f.halftime?.home != null ? ` (${f.halftime.home}-${f.halftime.away})` : ''}` : OTHER_STATUS[f.status.short] ?? hour(f.date);
+  const score = `${f.goals.home}-${f.goals.away}`;
+  /** Columna de la hora: dato principal y, debajo, el complementario. */
+  const when: [string, string | null] = k === 'live' ? [score, `${f.status.elapsed ?? ''}'`]
+    : k === 'finished' ? [score, f.halftime?.home != null ? `HT ${f.halftime.home}-${f.halftime.away}` : null]
+      : [OTHER_STATUS[f.status.short] ?? hour(f.date), null];
   const waiting = inScope && !r.ready ? (pending ? '…' : 'pocos datos') : '—';
   const compEs = competitionEs(f.league_id, f.competition);
   return (
     <div className="bp-grid bp-mrow" style={{ gridTemplateColumns: cols }}>
       <div className="bp-card" role="button" tabIndex={0} onClick={onOpen} onKeyDown={e => e.key === 'Enter' && onOpen()} title="Abrir el análisis del partido">
-        <div className="bp-card-top">
-          {f.country_flag && <img src={f.country_flag} alt="" loading="lazy" />}
-          <span className="lg" title={`${compEs} · ${countryEs(f.country)}`}>{compEs}</span>
-          <button type="button" className={`bp-star ${fav ? 'on' : ''}`} aria-label={favTitle ?? (fav ? 'Quitar de favoritos' : 'Agregar a favoritos')} title={favTitle} onClick={e => { e.stopPropagation(); onFav(); }}>{fav ? '★' : '☆'}</button>
-          <span className={`bp-time ${k === 'live' ? 'live' : k === 'finished' ? 'fin' : OTHER_STATUS[f.status.short] ? 'other' : ''}`} title="Hora de Colombia">{time}</span>
+        <div className="bp-when" title="Hora de Colombia">
+          <span className={`bp-time ${k === 'live' ? 'live' : k === 'finished' ? 'fin' : OTHER_STATUS[f.status.short] ? 'other' : ''}`}>{when[0]}</span>
+          {when[1] && <small>{when[1]}</small>}
         </div>
-        <div className="bp-team"><Logo src={f.home_team.logo} alt="" size={16} /><span title={f.home_team.name}>{f.home_team.name}</span><HtFormBadge v={r.htf?.home} ready={r.ready} /></div>
-        <span className="bp-vs">vs</span>
-        <div className="bp-team" style={{ marginTop: 0 }}><Logo src={f.away_team.logo} alt="" size={16} /><span title={f.away_team.name}>{f.away_team.name}</span><HtFormBadge v={r.htf?.away} ready={r.ready} /></div>
-        <div className="bp-country">{countryEs(f.country)}</div>
+        <div className="bp-duel">
+          <div className="bp-card-top">
+            {f.country_flag && <img src={f.country_flag} alt="" loading="lazy" />}
+            <span className="lg" title={`${compEs} · ${countryEs(f.country)}`}>{compEs}</span>
+            <span className="bp-country">{countryEs(f.country)}</span>
+          </div>
+          <div className="bp-team"><Logo src={f.home_team.logo} alt="" size={22} /><span title={f.home_team.name}>{f.home_team.name}</span><HtFormBadge v={r.htf?.home} ready={r.ready} /></div>
+          <div className="bp-team"><Logo src={f.away_team.logo} alt="" size={22} /><span title={f.away_team.name}>{f.away_team.name}</span><HtFormBadge v={r.htf?.away} ready={r.ready} /></div>
+        </div>
+        <button type="button" className={`bp-star ${fav ? 'on' : ''}`} aria-label={favTitle ?? (fav ? 'Quitar de favoritos' : 'Agregar a favoritos')} title={favTitle} onClick={e => { e.stopPropagation(); onFav(); }}>{fav ? '★' : '☆'}</button>
       </div>
       {markets.map(id => {
         const e = r.est.get(id);
@@ -910,23 +926,29 @@ export function MatchRow({ r, cols, markets, stats, streaks, htMin, universe, fa
         <div className="bp-crit">
           <div className="bp-crit-top">
             <button type="button" className="bp-scan-btn" onClick={onScanner} title={`Abrir las tarjetas del Escáner · ${st.label}`}>
-              <b className={`pct ${pctClass(pct)}`}>{pct == null ? '—' : `${Math.round(pct * 100)}%`}</b>
               <span className="lab">ESCÁNER <i className={`bp-avail-dot ${st.cls}`} title={st.tip} aria-label={st.tip} /></span>
+              <b className={`pct ${pctClass(pct)}`}>{pct == null ? '—' : `${Math.round(pct * 100)}%`}</b>
+              <small className="nm">Todas las comp.</small>
             </button>
             <button type="button" className="bp-comp" onClick={onComp} title={`Misma competición: ${f.competition}${compEs !== f.competition ? ` (${compEs})` : ''} · ID ${f.league_id ?? '—'}. Clic para ver temporadas, partidos y aciertos.`}>
+              <span className="lab">MISMA COMP.</span>
               <b className={`pct ${pctClass(r.crit?.avg ?? null)}`}>{r.crit?.avg == null ? '—' : `${Math.round(r.crit.avg * 100)}%`}</b>
-              <small><span className="k">MISMA COMP.</span><span className="nm">{competitionShort(f.league_id, f.competition)}</span></small>
+              <small className="nm">{competitionShort(f.league_id, f.competition)}</small>
             </button>
           </div>
+          <div className="bp-crit-foot">
+          <div className="bp-crit-info">
           {r.crit && (
             <span className="dots" title={r.crit.items.map(c => `${c.label}: ${c.rate == null ? 'sin datos' : `${c.hits}/${c.n}`}`).join('\n')}>
               {r.crit.items.map(c => <i key={c.key} className={c.pass == null ? 'u' : c.pass ? 'p' : 'f'}>{c.pass == null ? '◌' : c.pass ? '●' : '○'}</i>)}
             </span>
           )}
           {scannerSavedAt && <small className="bp-muted" title="Análisis guardado. Se muestra sin consultar la API; ANALIZAR permite recalcularlo.">Guardado {dateTime(scannerSavedAt)}</small>}
+          </div>
           <div className="bp-crit-act">
             <button type="button" className="bp-pill sm" onClick={onMatches} disabled={!r.ready || r.saved} aria-label="Partidos jugados de cada equipo">Partidos</button>
             <button type="button" className="bp-pill sm" onClick={onSample} disabled={!r.ready || r.saved} aria-label="Partidos usados en la cuota justa">Muestra</button>
+          </div>
           </div>
         </div>
         );

@@ -9,6 +9,7 @@ import { USAGE_EVENT, parseUsage, usageLevel, usageText, type ApiUsage } from '.
 import { PrePartido } from './pages/PrePartido';
 import './studio.css';
 import './bp.css';
+import './rediseno.css';
 
 const Dashboard = lazy(() => import('./pages/Dashboard').then(m => ({ default: m.Dashboard })));
 const Explorer = lazy(() => import('./pages/Explorer').then(m => ({ default: m.Explorer })));
@@ -115,7 +116,7 @@ function ApiUsageBadge() {
   const title = usage
     ? `Consumo diario de API-Football (cuenta compartida Escáner + Bet Practice): ${usage.used} usadas, ${usage.remaining} restantes de ${usage.limit}. Se reinicia a las 00:00 UTC. Fuente: ${usage.source === 'provider' ? 'contador del proveedor' : 'reservas del backend'}. Clic para actualizar.`
     : `Consumo no disponible${err ? `: ${err}` : ''}. Clic para reintentar.`;
-  return <button type="button" className={`bp-usage ${level}`} title={title} onClick={() => window.dispatchEvent(new Event(USAGE_EVENT))}>{usageText(usage)}</button>;
+  return <button type="button" className={`bp-usage ${level}`} title={title} onClick={() => window.dispatchEvent(new Event(USAGE_EVENT))}>{usageText(usage)}<i style={{ width: `${usage ? Math.min(100, (usage.used / usage.limit) * 100) : 0}%` }} /></button>;
 }
 
 /** Un error en una página se muestra en esa página y no deja en blanco la aplicación. */

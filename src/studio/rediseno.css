@@ -1,0 +1,238 @@
+/* =====================================================================
+   REDISEÑO VISUAL EXPERIMENTAL de BET PRACTICE.
+   Solo presentación. Se carga después de bp.css: quitar su importación en StudioApp.tsx devuelve los estilos anteriores.
+   Conserva los umbrales de color de las estadísticas y de la probabilidad.
+   ===================================================================== */
+.studio{--bg:#060606;--panel:#0c0c0d;--panel2:#141415;--line:#222224;--line2:#333336;--text:#e6e6e8;--muted:#8f8f96;
+  --o:#ff6a00;--g:#2fcf6e;--y:#facc15;--r:#f4534f;--good:#4ade80;--bad:#f87171;--warn:#facc15;
+  --top:56px;--bar:56px;--pad:20px;font-size:13px}
+.studio :is(button,a,select,input,summary):focus-visible{outline:2px solid var(--o);outline-offset:2px}
+
+/* ---------- barra superior ---------- */
+.studio .bp-top{height:var(--top);padding:0 var(--pad);gap:28px;background:var(--bg);border-bottom:1px solid var(--line)}
+.studio .bp-brand{font-size:14px;letter-spacing:.06em;margin:0}
+.studio .bp-brand .b1{color:#f4f4f5}
+.studio .bp-nav{gap:4px;align-self:stretch;align-items:stretch}
+.studio .bp-nav a,.studio .bp-nav a.on,.studio .bp-nav a.on:hover{height:auto;padding:0 12px;border:0;border-radius:0;background:none;box-shadow:none;font-size:11.5px;font-weight:600;letter-spacing:.04em;color:var(--muted)}
+.studio .bp-nav a:hover{color:var(--text)}
+.studio .bp-nav a.on,.studio .bp-nav a.on:hover{color:#fff;box-shadow:inset 0 -2px 0 var(--o)}
+.studio .bp-usage{position:relative;overflow:hidden;height:30px;padding:0 12px 2px;border-radius:6px;border-color:var(--line);background:var(--panel);font-size:11.5px;font-weight:600}
+.studio .bp-usage i{position:absolute;left:0;bottom:0;height:2px;min-width:2px;background:currentColor}
+.studio .bp-usage:hover{border-color:var(--line2)}
+
+/* ---------- barra de fecha y acciones ---------- */
+.studio .bp-daybar{gap:12px;min-height:var(--bar);padding:10px var(--pad);background:var(--bg)}
+.studio .bp-dgroup{display:inline-flex;align-items:stretch;height:34px;border:1px solid var(--line);border-radius:7px;background:var(--panel);overflow:hidden}
+.studio .bp-dgroup>*{height:100%;border:0;border-radius:0;background:none}
+.studio .bp-dgroup>*+*{border-left:1px solid var(--line)}
+.studio .bp-dgroup input[type=date]{width:132px;height:100%;border-width:0 0 0 1px;border-radius:0;background:none;font-size:12.5px;font-weight:600}
+.studio .bp-dgroup .bp-sq{width:32px;font-size:9px;color:var(--muted)}
+.studio .bp-dgroup .bp-pill,.studio .bp-daybar>.bp-pill{font-size:12.5px;font-weight:500;color:#c4c4c9}
+.studio .bp-dgroup .bp-pill:hover{background:var(--panel2);color:#fff}
+.studio .bp-daybar .bp-dgroup .bp-pill.on{border:0;border-left:1px solid var(--line);background:var(--panel2);color:#fff;font-weight:600;box-shadow:inset 0 -2px 0 var(--o)}
+.studio .bp-daybar .bp-dgroup .bp-pill.on:first-child{border-left:0}
+.studio .bp-dgroup.seg .bp-pill{padding:0 14px;gap:8px}
+.studio .bp-dgroup.seg .cnt{min-width:22px;padding:2px 6px;border-radius:10px;background:#242427;color:#d8d8dc;font-size:11px;text-align:center}
+.studio .bp-dgroup.seg .on .cnt{background:rgba(255,106,0,.16);color:#ff8a3a}
+.studio .bp-daybar>.bp-pill{height:34px;padding:0 14px;border-radius:7px;background:var(--panel);border:1px solid var(--line);letter-spacing:.03em}
+.studio .bp-daybar>.bp-pill.on{border-color:rgba(255,106,0,.5);color:#fff}
+.studio .bp-dactions{display:flex;align-items:center;gap:6px;margin-left:auto}
+.studio .bp-daybar .bp-quiet{height:34px;border-color:transparent;background:none;color:var(--muted);font-size:12px;font-weight:500}
+.studio .bp-daybar .bp-quiet:hover{border-color:var(--line);color:var(--text)}
+.studio .bp-analyze{height:36px;min-width:132px;padding:0 22px;border-radius:7px;font-size:13px}
+.studio .bp-countries{padding:12px var(--pad)}
+
+/* ---------- distribución: filtros | partidos ---------- */
+.studio .bp-layout{grid-template-columns:264px minmax(0,1fr);align-items:stretch}
+.studio .bp-side{gap:0;padding:0;border:0;min-height:0}
+.studio .bp-content{padding:0;border-left:1px solid var(--line)}
+.studio .bp-chead{display:flex;align-items:center;flex-wrap:wrap;gap:4px 16px;padding:12px var(--pad)}
+.studio .bp-chead .bp-summary{margin:0;font-size:12px;color:#c4c4c9}
+.studio .bp-chead .bp-summary b{font-size:15px;color:#fff}.studio .bp-chead .bp-summary i{margin:0 4px;font-style:normal;color:#55555b}
+.studio .bp-chead .bp-summary span{margin-left:8px;font-size:11.5px;color:var(--muted)}
+/* «¿Qué partidos usa?»: botón fijo a la derecha; la explicación ocupa la fila siguiente */
+.studio .bp-help-btn{margin-left:auto;padding:4px 0;border:0;background:none;font:inherit;font-size:11.5px;font-weight:500;color:var(--muted);cursor:pointer}.studio .bp-help-btn:hover{color:var(--text)}
+.studio .bp-help{flex:0 0 100%;margin:0;border:0;background:none}.studio .bp-help[hidden]{display:none}
+html:has(.bp-help-btn){overflow-y:scroll} /* si al abrir hiciera falta la barra de desplazamiento, ya está y no corre el botón */
+.studio .bp-content>.bp-note{margin:-6px 0 12px;padding:0 var(--pad);font-size:11px}
+.studio .bp-content>:is(.bp-warn,.bp-applied,.bp-dayban){margin:0 var(--pad) 12px}
+.studio .bp-applied{border:0;border-left:2px solid var(--g);border-radius:0 6px 6px 0;background:rgba(47,207,110,.07);padding:9px 12px}
+
+/* ---------- filtros laterales: recuadros individuales, como en la versión original (bp.css) ---------- */
+.studio .bp-side{gap:10px;padding:12px 10px}
+.studio .bp-side .bp-sec{padding:9px 10px;border:1px solid #2a2a2d;border-radius:7px;background:var(--panel)}
+.studio .bp-side .bp-padmin{border-color:#2a2a2d;border-radius:6px;padding:6px 8px}
+.studio .bp-side .bp-padmin[open]{padding-bottom:8px}
+.studio .bp-side :is(select,input:not([type=checkbox]),.bp-pill,.bp-addfilters){border-radius:5px}
+
+/* ---------- tabla: una grilla continua ---------- */
+.studio .bp-content,.studio .bp-favs{--card-w:minmax(300px,6fr);--w-mk:184px;--w-g:82px;--w-s:122px;--w-c:246px;--cx:14px}
+.studio .bp-table{border-top:1px solid var(--line)}
+.studio .bp-grid{column-gap:0;align-items:stretch}
+.studio .bp-head{padding:0;background:var(--bg);border-bottom:1px solid var(--line2)}
+/* los siete títulos comparten letra, tamaño, peso, color y alineación */
+.studio .bp-head span,.studio .bp-head .mk,.studio .bp-head .c{display:flex;align-items:center;justify-content:center;padding:10px 4px;font-family:inherit;font-size:11px;font-weight:600;letter-spacing:.02em;text-align:center;color:#c4c4c9}
+.studio .bp-mrow{padding:0;border-bottom:1px solid var(--line)}
+.studio .bp-mrow:hover{background:#0b0b0c}
+.studio .bp-mrow>*{padding:11px var(--cx);min-width:0}
+.studio .bp-mrow>:is(.bp-stat,.bp-stk){padding-left:4px;padding-right:4px}
+/* separadores verticales: solo entre bloques, de lado a lado de la fila */
+.studio .bp-mrow>.bp-mk,.studio .bp-mk+.bp-stat,.studio .bp-stat+.bp-stk,.studio .bp-mrow>.bp-crit,
+.studio .bp-head span:is(:nth-child(2),:nth-child(3),:nth-child(5),:nth-child(7)){border-left:1px solid var(--line)}
+
+/* partido */
+.studio .bp-card{display:grid;grid-template-columns:52px minmax(0,400px) 18px;align-items:center;gap:12px;padding-left:var(--pad);border:0;border-radius:0;background:none}
+.studio .bp-card:hover{background:#101011}
+.studio .bp-card:focus-visible{outline:2px solid var(--o);outline-offset:-2px}
+.studio .bp-when{display:flex;flex-direction:column;align-items:center;gap:3px;text-align:center}
+.studio .bp-time,.studio .bp-time.fin,.studio .bp-time.live{font-size:15px;font-weight:700;color:#f4f4f5;white-space:nowrap}
+.studio .bp-time.live{color:var(--o)}.studio .bp-time.other{font-size:11px;color:var(--warn);white-space:normal}
+.studio .bp-when small{font-family:var(--mono);font-size:10.5px;color:var(--muted);white-space:nowrap}
+.studio .bp-duel{display:flex;flex-direction:column;gap:7px;min-width:0}
+.studio .bp-card-top{gap:6px;font-size:11px;color:var(--muted)}
+.studio .bp-card-top .lg{flex:0 1 auto;min-width:0;font-weight:500;color:#b4b4ba}
+.studio .bp-card-top .bp-country{flex:0 2 auto;min-width:0;margin:0;font-size:11px;color:#6f6f76;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.studio .bp-card-top .bp-country::before{content:'· '}
+.studio .bp-team{margin:0;gap:10px}
+.studio .bp-team img,.studio .bp-team .st-logo,.studio .bp-team .st-logo-ph{width:22px!important;height:22px!important;flex:none}
+.studio .bp-team>span:not(.st-logo-ph){font-size:14px;font-weight:650;line-height:1.35;letter-spacing:-.005em;color:#f7f7f8}
+.studio .bp-htf{min-width:40px;font-size:11.5px}
+.studio .bp-star{font-size:17px;color:#5c5c63}.studio .bp-star:hover{color:var(--text)}.studio .bp-star.on{color:var(--o)}
+
+/* análisis HT */
+.studio .bp-mk{justify-content:center;gap:5px}
+.studio .bp-mk :is(.l1,.l3){display:flex;align-items:baseline;gap:5px;white-space:nowrap}
+/* etiqueta a la izquierda, valor alineado a la derecha; la muestra va junto a la etiqueta */
+.studio .bp-mk .l1>:last-child,.studio .bp-mk .bp-prob,.studio .bp-mk .bp-htn .bp-n{margin-left:auto}
+.studio .bp-mk .bp-prob{order:2}
+.studio .bp-mk .bp-lbl{font-size:11px;letter-spacing:0;color:var(--muted);overflow:hidden;text-overflow:ellipsis}
+.studio .bp-mk .bp-fair{font-size:18px;font-weight:700;line-height:1.1;color:var(--o)}
+.studio .bp-mk .bp-prob{font-size:14px;font-weight:700}
+.studio .bp-mk .bp-prob.prob-hi{color:var(--g)}.studio .bp-mk .bp-prob.prob-mid{color:var(--y)}.studio .bp-mk .bp-prob.prob-lo{color:var(--r)}
+.studio .bp-mk .bp-n,.studio .bp-mk .bp-htn .bp-n{font-size:10.5px;color:#7d7d84}
+.studio .bp-mk .l1{flex-wrap:wrap}.studio .bp-mk .l1 .bp-lbl{flex:none}.studio .bp-mk .l1 .bp-muted{font-size:10.5px}
+.studio .bp-mk .l2{font-size:11.5px;color:#5c5c63}
+
+/* estadísticas y rachas */
+.studio .bp-stat,.studio .bp-stk{align-content:center;justify-content:center;font-size:11px}
+.studio .bp-stat{grid-template-columns:11px 48px;gap:4px 6px}
+.studio .bp-stat>span{color:#74747b}
+.studio .bp-stat b{padding:2px 0;border-radius:4px;font-size:13px;font-weight:600;line-height:1.25}
+.studio .bp-stat>span:nth-of-type(3){color:var(--muted)}
+.studio .bp-stk{grid-template-columns:11px auto;gap:6px 6px}
+.studio .bp-stk>span:nth-child(odd){color:#74747b}
+.studio .bp-stk b{min-width:30px;padding:2px 4px;border-radius:4px;font-family:var(--mono);font-size:13px;font-weight:600;line-height:1.25}
+.studio .bp-stk>span{white-space:nowrap}
+.studio .bp-stk em{font-size:10.5px;color:#7d7d84}
+
+/* criterios: dos tarjetas iguales */
+.studio .bp-crit{justify-content:center;gap:8px;padding-right:var(--pad)}
+.studio .bp-crit-top{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.studio .bp-crit .bp-crit-top>button{all:unset;box-sizing:border-box;cursor:pointer;display:grid;grid-template-columns:minmax(0,1fr);align-content:center;gap:1px;height:56px;padding:0 10px;border:1px solid var(--line);border-radius:7px;background:var(--panel2)}
+.studio .bp-crit .bp-crit-top>button:hover{border-color:var(--line2);background:#1a1a1c}
+.studio .bp-crit .bp-crit-top>button:focus-visible{outline:2px solid var(--o);outline-offset:2px}
+.studio .bp-crit .bp-crit-top>button .lab{display:flex;align-items:center;gap:5px;font-size:10px;font-weight:700;letter-spacing:.04em;line-height:1.3;white-space:nowrap;color:#c4c4c9}
+.studio .bp-crit .bp-crit-top>.bp-scan-btn .lab{color:var(--o)}
+.studio .bp-crit .bp-crit-top>button .nm{display:block;max-width:100%;font-size:9.5px;font-weight:400;letter-spacing:0;line-height:1.3;text-transform:none;color:#7d7d84;opacity:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.studio .bp-crit .bp-crit-top>button .pct{font-size:20px;font-weight:750;letter-spacing:-.02em;line-height:1}
+.studio .bp-avail-dot{width:7px;height:7px}
+.studio .bp-crit-foot{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.studio .bp-crit-info{display:flex;flex-direction:column;gap:4px;min-width:0;font-size:10px}
+.studio .bp-crit-info .bp-muted{max-width:74px;color:#7d7d84;font-size:10px;line-height:1.25}
+.studio .bp-crit .dots{display:flex;gap:2px;font-size:10px;line-height:1;letter-spacing:0}
+.studio .bp-crit-act{flex:none;gap:6px;margin-left:auto}
+.studio .bp-crit-act .bp-pill.sm{height:26px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:none;color:#c4c4c9;font-size:11px;font-weight:500}
+.studio .bp-crit-act .bp-pill.sm:hover:not(:disabled){border-color:var(--line2);color:#fff}
+
+/* ---------- favoritos: misma fila ---------- */
+.studio .bp-content.bp-favs{border-left:0;min-height:0}.studio .bp-favs .bp-head{top:var(--top)!important}
+.studio .bp-fav{padding-top:10px}.studio .bp-fav .bp-mrow{border-bottom:0}.studio .bp-fav-meta{padding:0 var(--pad)}
+
+/* ---------- ventanas ---------- */
+.studio .bp-modal{border-radius:10px;border-color:var(--line2);background:#0e0e0f}
+.studio .bp-modal>header{padding:14px 18px}.studio .bp-modal-body{padding:14px 18px}.studio .bp-modal-foot{padding:12px 18px;border-top-color:var(--line)}
+.studio .bp-modal .bp-dt tr:nth-child(even) td{background:#131314}.studio .bp-dt td{border-bottom-color:var(--line)}
+.studio .bp-ind{background:#111112}
+
+/* ---------- resoluciones ---------- */
+@media (min-width:1101px){
+  /* La barra de acciones, los filtros y los títulos de columna quedan a la vista al desplazarse. */
+  .studio .bp-daybar{position:sticky;top:var(--top);z-index:20;flex-wrap:nowrap}
+  .studio .bp-side{position:sticky;top:calc(var(--top) + var(--bar));align-self:start;max-height:calc(100vh - var(--top) - var(--bar));overflow-y:auto;scrollbar-width:thin;scrollbar-color:#2c2c2f transparent}
+  .studio .bp-content{min-height:calc(100vh - var(--top) - var(--bar))}
+  .studio .bp-content .bp-table{overflow:visible}
+  .studio .bp-content .bp-head{position:sticky;top:calc(var(--top) + var(--bar));z-index:10}
+}
+@media (min-width:1101px) and (max-width:1499px){
+  .studio .bp-layout{grid-template-columns:248px minmax(0,1fr)}
+  .studio{--pad:14px}
+  .studio .bp-content{--card-w:minmax(236px,6fr);--w-mk:172px;--w-g:68px;--w-s:102px;--w-c:214px;--cx:9px}
+  .studio .bp-card{grid-template-columns:48px minmax(0,1fr) 18px;gap:8px}
+  .studio .bp-team>span:not(.st-logo-ph){font-size:13px}
+}
+@media (min-width:1700px){.studio{--pad:28px}.studio .bp-layout{grid-template-columns:292px minmax(0,1fr)}.studio .bp-content{--card-w:minmax(400px,4fr);--w-c:310px;--w-mk:220px;--w-g:96px;--w-s:130px;--cx:20px}}
+@media (max-width:1100px){
+  .studio{--pad:14px}
+  .studio .bp-top{gap:14px}
+  .studio .bp-nav{gap:0}.studio .bp-nav a,.studio .bp-nav a.on,.studio .bp-nav a.on:hover{padding:0 7px;font-size:10.5px}
+  .studio .bp-layout{grid-template-columns:minmax(0,1fr)}
+  .studio .bp-content{border-left:0}
+  .studio .bp-side{padding:10px var(--pad);border-bottom:1px solid var(--line)}
+  .studio .bp-side .bp-mobile-only{height:34px;border-radius:7px}
+  .studio .bp-content,.studio .bp-favs{--card-w:minmax(200px,6fr);--w-mk:164px;--w-g:62px;--w-s:98px;--w-c:202px;--cx:7px}
+  .studio .bp-card{grid-template-columns:44px minmax(0,1fr) 18px;gap:7px;padding-left:10px}
+  .studio .bp-time,.studio .bp-time.fin,.studio .bp-time.live{font-size:13px}
+  .studio .bp-team{gap:7px}.studio .bp-team img,.studio .bp-team .st-logo,.studio .bp-team .st-logo-ph{width:18px!important;height:18px!important}
+  .studio .bp-team>span:not(.st-logo-ph){font-size:12.5px}
+  .studio .bp-htf{min-width:32px;font-size:11px}
+}
+@media (max-width:1100px) and (min-width:861px){.studio .bp-side:not(.collapsed){padding:10px var(--pad) 14px;gap:10px}}
+@media (max-width:1499px){
+  .studio .bp-crit .bp-crit-top{gap:6px}
+  .studio .bp-crit .bp-crit-top>button{padding:0 8px}
+  .studio .bp-crit .bp-crit-top>button .pct{font-size:19px}
+  .studio .bp-crit .bp-crit-top>button .lab{font-size:9.5px;letter-spacing:0}
+  .studio .bp-crit-act{gap:4px}.studio .bp-crit-act .bp-pill.sm{height:24px;padding:0 6px;font-size:10.5px}
+  .studio .bp-crit-foot{gap:4px}
+  .studio .bp-stat{grid-template-columns:10px 42px;gap:4px}
+  .studio .bp-stk em{font-size:10px}.studio .bp-stk{gap:6px 4px}.studio .bp-stk b{min-width:26px}
+  .studio .bp-mk .bp-n,.studio .bp-mk .bp-htn .bp-n{font-size:10px}
+}
+@media (max-width:1399px){.studio .bp-head span,.studio .bp-head .mk,.studio .bp-head .c{padding:8px 2px;font-size:10.5px;letter-spacing:0;line-height:1.25;white-space:normal}}
+@media (min-width:1101px) and (max-width:1399px){.studio .bp-layout{grid-template-columns:236px minmax(0,1fr)}}
+@media (min-width:780px) and (max-width:960px),(min-width:1101px) and (max-width:1279px){
+  /* Ancho justo (media pantalla o filtros abiertos): la hora pasa arriba del partido y las siete columnas entran sin desplazamiento lateral. */
+  .studio .bp-content{--card-w:minmax(164px,6fr);--w-mk:158px;--w-g:54px;--w-s:88px;--w-c:174px;--cx:6px}
+  .studio .bp-head span,.studio .bp-head .mk,.studio .bp-head .c{padding-left:1px;padding-right:1px;font-size:10px}
+  .studio .bp-card{grid-template-columns:minmax(0,1fr) 18px;gap:4px 6px}
+  .studio .bp-when{flex-direction:row;gap:8px;align-items:baseline}.studio .bp-duel{grid-column:1/-1;grid-row:2;gap:5px}
+  .studio .bp-stat{grid-template-columns:9px 36px;gap:4px 3px}.studio .bp-stat b{font-size:12px}
+  .studio .bp-stk{grid-template-columns:9px auto;gap:6px 3px}.studio .bp-stk b{min-width:22px;font-size:12px}.studio .bp-stk em{font-size:9px}
+  .studio .bp-mk .bp-htn{flex-wrap:nowrap}.studio .bp-mk .bp-htn{gap:3px}.studio .bp-mk .bp-htn .bp-n{font-size:9.5px;letter-spacing:-.05em}.studio .bp-mk .bp-htn .bp-lbl{font-size:10.5px}
+  .studio .bp-crit{padding-right:8px}.studio .bp-crit .bp-crit-top{gap:4px}.studio .bp-crit .bp-crit-top>button{padding:0 5px}
+  .studio .bp-crit .bp-crit-top>button .lab{font-size:9px;gap:3px;letter-spacing:-.01em}
+  .studio .bp-crit-foot{flex-wrap:wrap}.studio .bp-crit-info .bp-muted{max-width:none}
+  .studio .bp-crit-act{width:100%}.studio .bp-crit-act .bp-pill.sm{flex:1;justify-content:center}
+}
+@media (max-width:860px){
+  .studio{--top:auto}
+  .studio .bp-top{height:auto;padding:10px var(--pad);gap:8px}
+  .studio .bp-nav a,.studio .bp-nav a.on{height:34px}
+  .studio .bp-daybar{gap:8px}
+  .studio .bp-side:not(.collapsed){gap:10px}
+  .studio .bp-chead .bp-summary span{display:block;margin:2px 0 0}
+}
+@media (max-width:779px){.studio .bp-content,.studio .bp-favs{--tbl-min:980px}}
+@media (max-width:640px){.studio .bp-dactions{flex:1 1 100%;margin:0}.studio .bp-analyze{flex:1;height:40px}}
+@media (min-width:1400px) and (max-width:1499px){.studio .bp-content{--card-w:minmax(236px,3fr)}}
+@media (max-width:480px){.studio .bp-dgroup{flex:1 1 auto}.studio .bp-dgroup>*{flex:1}.studio .bp-dgroup .bp-sq{flex:0 0 34px}.studio .bp-dgroup .bp-pill{justify-content:center}.studio .bp-daybar>.bp-pill{flex:1;justify-content:center}}
+
+/* ---------- barra superior: que entren marca, pestañas, ACCESOS, contador (hasta 7.500 / 7.500) y salida ---------- */
+@media (min-width:1101px) and (max-width:1160px){.studio .bp-top{gap:16px}.studio .bp-nav{gap:2px}.studio .bp-nav a,.studio .bp-nav a.on,.studio .bp-nav a.on:hover{padding:0 10px}}
+@media (min-width:861px) and (max-width:980px){
+  .studio .bp-top{gap:10px;padding:0 12px}
+  .studio .bp-brand{font-size:12px;letter-spacing:.03em;gap:4px}
+  .studio .bp-nav a,.studio .bp-nav a.on,.studio .bp-nav a.on:hover{padding:0 5px;font-size:10px;letter-spacing:0}
+  .studio .bp-top-right{gap:6px}.studio .bp-usage{padding:0 8px 2px;font-size:11px}
+}
+@media (max-width:860px){.studio .bp-nav{flex-wrap:wrap}}
