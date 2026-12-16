@@ -107,7 +107,7 @@ export default function App({ access }: { access: AccessContext }) {
   const [toast, setToast] = useState<{ message: string; kind: 'info' | 'error' } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
-  const [profileTab, setProfileTab] = useState('Cuota real');
+  const [profileTab, setProfileTab] = useState('Cuota justa');
   const [newProfile, setNewProfile] = useState(false);
   const [profileNameDraft, setProfileNameDraft] = useState('');
   const [presetName, setPresetName] = useState('');
@@ -802,7 +802,7 @@ export default function App({ access }: { access: AccessContext }) {
   const realHeading = viewMode === 'real' && REAL_PAGES.includes(page) ? realHeadings[page] : undefined;
   const pageHeading = page === 'Gestión de accesos' ? 'Gestión de accesos' : realHeading ? realHeading[0] :
     page === 'Pre partido'
-      ? 'Cuotas reales · Pre partido'
+      ? 'Cuotas justas · Pre partido'
       : page === 'En vivo'
         ? 'En vivo · Simulación local'
         : page === 'Cuotas'
@@ -849,7 +849,7 @@ export default function App({ access }: { access: AccessContext }) {
     <div className="shell">
       <aside className={`sidebar ${drawer ? 'open' : ''}`}>
         <div className="brand">
-          <div className="brand-mark">BP</div>
+          <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" width={40} height={40} />
           <span>
             BET <b>PRACTICE</b>
             <small>ANÁLISIS</small>
@@ -1593,7 +1593,7 @@ export default function App({ access }: { access: AccessContext }) {
                       {visibleMatches.length} partidos · perfil {profile.name}
                     </span>
                     <span>
-                      <i className="green-dot" /> Cuota real = 1 / frecuencia histórica de muestra deduplicada
+                      <i className="green-dot" /> Cuota justa = 1 / frecuencia histórica de muestra deduplicada
                     </span>
                   </div>
                 </div>

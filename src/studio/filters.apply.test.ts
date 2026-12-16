@@ -1,7 +1,7 @@
 // Casos obligatorios de aplicación de filtros/presets, «Por jugar» por hora real y contador de API (sin API real).
 import { describe, expect, it } from 'vitest';
 import {
-  ALL_FILTER_KEYS, EMPTY_FILTERS, SNIPER_ID, builtinPresets, effectiveFilters, isUpcoming, parseNum, passes, scanFigures, stateOf, withState,
+  ALL_FILTER_KEYS, EMPTY_FILTERS, blankPreset, effectiveFilters, isUpcoming, parseNum, passes, scanFigures, stateOf, withState,
   type FilterRow, type FilterState,
 } from './filters';
 import { parseUsage, usageLevel, usageText } from './usage';
@@ -58,18 +58,18 @@ describe('aplicación real de filtros (casos 1-10)', () => {
     const f = state({ 'm:ht_over05:book': typed('1.40', '1.60'), 'e:avg': typed('99', '') }, ['m:ht_over05:book']);
     expect(apply(three, f)).toEqual([2]);
   });
-  it('8 · SNIPER: guardar cambios conserva el mismo id y sobrevive a recargar (JSON/IndexedDB)', () => {
-    const sniper = builtinPresets().find(p => p.id === SNIPER_ID)!;
-    const edited = withState(sniper, { ...stateOf(sniper), ranges: { 'm:ht_over05:book': typed('1,40', '1,60'), 'e:avg': typed('75', '') } }, { sort: 'book', book: 'best', hideNoOdds: false });
+  it('8 · guardar cambios conserva el mismo id y sobrevive a recargar (JSON/IndexedDB)', () => {
+    const base = blankPreset('propio', 'Propio');
+    const edited = withState(base, { ...stateOf(base), ranges: { 'm:ht_over05:book': typed('1,40', '1,60'), 'e:avg': typed('75', '') } }, { sort: 'book', book: 'best', hideNoOdds: false });
     const reloaded = JSON.parse(JSON.stringify(edited));
-    expect(reloaded.id).toBe(SNIPER_ID);
+    expect(reloaded.id).toBe('propio');
     expect(stateOf(reloaded).ranges).toEqual({ 'm:ht_over05:book': { min: 1.4, max: 1.6 }, 'e:avg': { min: 75, max: null } });
     expect(reloaded.sort).toBe('book');
   });
-  it('9 · aplicar SNIPER modificado cambia la lista', () => {
-    const sniper = builtinPresets().find(p => p.id === SNIPER_ID)!;
-    expect(apply(three, stateOf(sniper))).toEqual([1, 2, 3]); // SNIPER de fábrica: sin límites
-    const edited = withState(sniper, { ...stateOf(sniper), ranges: { 'm:ht_over05:book': typed('1.30', '2') } }, { sort: 'time', book: 'best', hideNoOdds: false });
+  it('9 · aplicar un preset modificado cambia la lista', () => {
+    const base = { ...blankPreset('propio', 'Propio'), active: [...ALL_FILTER_KEYS] }; // todo activo y sin límites
+    expect(apply(three, stateOf(base))).toEqual([1, 2, 3]);
+    const edited = withState(base, { ...stateOf(base), ranges: { 'm:ht_over05:book': typed('1.30', '2') } }, { sort: 'time', book: 'best', hideNoOdds: false });
     expect(apply(three, stateOf(JSON.parse(JSON.stringify(edited))))).toEqual([2, 3]);
   });
   it('10 · quitar filtros restaura todos los partidos', () => {

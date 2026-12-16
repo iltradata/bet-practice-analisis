@@ -205,7 +205,7 @@ export type MarketEstimate = {
   hits: number;
 };
 
-/** Probabilidad = media de la frecuencia del local (en su muestra) y la del visitante (en la suya). Cuota real = 1 / probabilidad. */
+/** Probabilidad = media de la frecuencia del local (en su muestra) y la del visitante (en la suya). Cuota justa = 1 / probabilidad. */
 export function estimate(index: TeamIndex, fx: FixtureRef, profile: RealOddsProfile, market: MarketDef): MarketEstimate {
   const homeSample = teamSample(index, fx.homeId, profile.homeAs, profile.sample, fx.t, fx.season);
   const awaySample = teamSample(index, fx.awayId, profile.awayAs, profile.sample, fx.t, fx.season);
@@ -533,7 +533,7 @@ export function summarize(picks: BacktestPick[], examined: number, skippedNoData
 export type BookOdd = { bookmaker: string; odd: number };
 type OddsLike = { bookmakers: { name: string; markets: { name: string; values: { label: string; odd: number }[] }[] }[] };
 
-/** Ofertas del mercado exacto, SOLO de las cuatro casas autorizadas (Betano, Rushbet, BetPlay, 1xBet). */
+/** Ofertas del mercado exacto, SOLO de las casas autorizadas (Betano, 1xBet, Bet365). */
 export function bookOddsFor(odds: OddsLike | null | undefined, market: MarketDef): BookOdd[] {
   return houseQuotes(odds, market).filter(q => q.odd != null).map(q => ({ bookmaker: q.house.label, odd: q.odd as number })).sort((a, b) => b.odd - a.odd);
 }

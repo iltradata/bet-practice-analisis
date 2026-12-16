@@ -84,7 +84,7 @@ export function Dashboard() {
       </div>
 
       <div className="st-quick">
-        {[['prepartido', 'Prepartido', CalendarDays], ['explorar', 'Explorador', Compass], ['cuota-real', 'Cuota Real', Gauge], ['en-vivo', 'En vivo', Radio], ['backtesting', 'Backtesting', BarChart3], ['favoritos', 'Favoritos', Star]].map(([id, label, Icon]) => {
+        {[['prepartido', 'Prepartido', CalendarDays], ['explorar', 'Explorador', Compass], ['cuota-real', 'Cuota Justa', Gauge], ['en-vivo', 'En vivo', Radio], ['backtesting', 'Backtesting', BarChart3], ['favoritos', 'Favoritos', Star]].map(([id, label, Icon]) => {
           const I = Icon as typeof Star;
           return <button type="button" key={id as string} onClick={() => go(id as string)}><I size={16} />{label as string}</button>;
         })}

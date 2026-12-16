@@ -118,3 +118,36 @@ export function countryMatches(country: string, query: string): boolean {
   const c = COUNTRIES[countryKey(country)];
   return [country, c?.[0] ?? '', ...(c?.[1] ?? [])].some(x => fold(x).includes(q));
 }
+
+// ---------- nombres cortos de presentación (etiqueta «MISMA COMP.») ----------
+// Catálogo explícito: nunca se recortan palabras. Por id oficial (solo si el id coincide con el catálogo)
+// y, para competiciones fuera del catálogo, por nombre exacto del proveedor.
+const SHORT_BY_ID: Record<number, string> = {
+  140: 'LALIGA', 141: 'LALIGA 2', 143: 'COPA REY', 39: 'PREMIER', 40: 'CHAMPIONSHIP', 45: 'FA CUP', 48: 'EFL CUP',
+  135: 'SERIE A', 136: 'SERIE B', 137: 'COPPA ITALIA', 78: 'BUNDESLIGA', 79: '2. BUNDESLIGA', 81: 'DFB-POKAL',
+  61: 'LIGUE 1', 62: 'LIGUE 2', 66: 'COUPE FRANCE', 88: 'EREDIVISIE', 94: 'PRIMEIRA', 144: 'PRO LEAGUE', 203: 'SÜPER LIG',
+  179: 'PREMIERSHIP', 128: 'LPF ARG', 239: 'LIGA BETPLAY', 240: 'PRIMERA B COL', 241: 'COPA COLOMBIA', 71: 'BRASILEIRÃO',
+  262: 'LIGA MX', 253: 'MLS', 2: 'CHAMPIONS', 3: 'EUROPA LEAGUE', 848: 'CONFERENCE', 13: 'LIBERTADORES', 11: 'SUDAMERICANA',
+};
+const SHORT_BY_PROVIDER: Record<string, string> = {
+  'premier league': 'PREMIER', 'frauen bundesliga': 'FRAUEN BL', '3. liga': '3. LIGA', 'regionalliga - west': 'REGIONALL. WEST',
+  'championship': 'CHAMPIONSHIP', 'league one': 'LEAGUE ONE', 'league two': 'LEAGUE TWO', 'national league': 'NATIONAL L.',
+  'serie c': 'SERIE C', 'primera division': 'PRIMERA', 'primera b': 'PRIMERA B', 'super league': 'SUPER LEAGUE',
+  'a-league': 'A-LEAGUE', 'a-league women': 'A-LEAGUE W', 'j1 league': 'J1 LEAGUE', 'j2 league': 'J2 LEAGUE', 'j3 league': 'J3 LEAGUE',
+  'k league 1': 'K LEAGUE 1', 'k league 2': 'K LEAGUE 2', 'eerste divisie': 'EERSTE DIV.', 'challenger pro league': 'CHALLENGER PL',
+  'ligue 1': 'LIGUE 1', 'ligue 2': 'LIGUE 2', 'national 1': 'NATIONAL', 'segunda división': 'LALIGA 2', 'primera federación': '1ª RFEF',
+  'liga portugal 2': 'LIGA PORTUGAL 2', 'super lig': 'SÜPER LIG', '1. lig': '1. LIG', 'ekstraklasa': 'EKSTRAKLASA',
+  'superliga': 'SUPERLIGA', 'eliteserien': 'ELITESERIEN', 'allsvenskan': 'ALLSVENSKAN', 'veikkausliiga': 'VEIKKAUSLIIGA',
+  'liga i': 'LIGA I', 'first league': 'FIRST LEAGUE', 'prva hnl': 'HNL', 'nb i': 'NB I', 'czech liga': 'CZECH LIGA',
+  'fa cup': 'FA CUP', 'copa del rey': 'COPA REY', 'dfb pokal': 'DFB-POKAL', 'coppa italia': 'COPPA ITALIA', 'coupe de france': 'COUPE FRANCE',
+  'mls': 'MLS', 'major league soccer': 'MLS', 'usl championship': 'USL CHAMP.', 'liga mx': 'LIGA MX', 'saudi pro league': 'SAUDI PL',
+  'pro league': 'PRO LEAGUE', 'uae league': 'UAE LEAGUE', 'stars league': 'STARS LEAGUE', 'national division': 'NATIONAL DIV.',
+};
+
+const SHORT_PROVIDER_FOLDED = new Map(Object.entries(SHORT_BY_PROVIDER).map(([k, v]) => [fold(k), v]));
+
+/** Nombre corto de la competición para la etiqueta «MISMA COMP.»; sin entrada en el catálogo, el nombre completo (la UI lo trunca con «…» y muestra el oficial al pasar el cursor). */
+export function competitionShort(id: number | null | undefined, providerName: string): string {
+  if (catalogEntry(id, providerName) && id != null && SHORT_BY_ID[id]) return SHORT_BY_ID[id];
+  return SHORT_PROVIDER_FOLDED.get(fold(providerName)) ?? providerName.toUpperCase();
+}

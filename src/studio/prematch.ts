@@ -40,9 +40,10 @@ export function statFor(index: TeamIndex, homeId: number, awayId: number, t: num
   if (!stat.available) return { home: null, away: null, avg: null, nHome: 0, nAway: 0 };
   const h = mean(teamSample(index, homeId, sub.homeAs, sub.sample, t, season), homeId, 'home', stat);
   const a = mean(teamSample(index, awayId, sub.awayAs, sub.sample, t, season), awayId, 'away', stat);
-  // AVG combinado: todos los registros válidos de ambos equipos sobre el total de observaciones
-  // (no la media de las dos medias: con muestras distintas pesaría igual 3 partidos que 20).
-  const avg = h.n > 0 && a.n > 0 ? (h.sum + a.sum) / (h.n + a.n) : null;
+  // AVG «Ambos» = (AVG local + AVG visitante) / 2, con los promedios individuales sin redondear
+  // (metodología de la referencia: 3,1042 y 3,4286 → 3,2664 → «3,27»). Sin muestra válida de
+  // uno de los equipos no hay promedio combinado. Las muestras (nHome/nAway) se informan aparte.
+  const avg = h.n > 0 && a.n > 0 && h.v != null && a.v != null ? (h.v + a.v) / 2 : null;
   return { home: h.v, away: a.v, avg, nHome: h.n, nAway: a.n };
 }
 
@@ -119,6 +120,31 @@ export function streakOf(matches: HistMatch[], teamId: number, kind: StreakKind)
     if (run > max) max = run;
   }
   return { current: run, max, n };
+}
+const FINISHED = new Set(['FT', 'AET', 'PEN']);
+/**
+ * Racha en el universo «misma competición»: solo partidos finalizados del índice de ESA competición (league.id),
+ * de las temporadas indicadas (liga: actual + anterior; copa: actual + 4) y anteriores al partido analizado.
+ * Sin HT válido: no cuenta ni corta (streakOf). n = partidos con HT válido del equipo.
+ */
+export function streakInCompetition(index: TeamIndex, teamId: number, seasons: number[], t: number, kind: StreakKind): StreakValue {
+  const allowed = new Set(seasons);
+  return streakOf((index.get(teamId) ?? []).filter(m => m.t < t && allowed.has(m.season) && FINISHED.has(m.status)), teamId, kind);
+}
+export type HtForm = { hits: number; n: number };
+/**
+ * HT Over 0,5 del equipo en sus últimos `size` partidos VÁLIDOS de la misma competición (league.id del índice):
+ * temporadas indicadas (liga: actual + anterior; copa: criterio de la competición), solo finalizados, anteriores
+ * al partido y con marcador HT; 0-0 HT = fallo válido. Si hay menos partidos válidos, se usa la cantidad real.
+ */
+export function htOverLastN(index: TeamIndex, teamId: number, seasons: number[], t: number, size = 10): HtForm {
+  const allowed = new Set(seasons);
+  const seen = new Set<number>();
+  const list = (index.get(teamId) ?? [])
+    .filter(m => m.t < t && allowed.has(m.season) && FINISHED.has(m.status) && m.ht != null && !seen.has(m.id) && (seen.add(m.id), true))
+    .sort((x, y) => y.t - x.t || y.id - x.id)
+    .slice(0, size);
+  return { hits: list.filter(m => m.ht!.home + m.ht!.away > 0).length, n: list.length };
 }
 export function streakFor(index: TeamIndex, teamId: number, _role: 'home' | 'away', venue: VenueSel, sample: SampleMode, t: number, season: number, kind: StreakKind): StreakValue {
   return streakOf(teamSample(index, teamId, venue, sample, t, season), teamId, kind);

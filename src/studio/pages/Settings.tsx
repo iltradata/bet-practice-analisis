@@ -3,13 +3,16 @@ import { Download, Upload } from 'lucide-react';
 import { REAL_API_BASE } from '../../realApi';
 import { MARKET_BY_ID } from '../engine';
 import { buildStudioBackup, validateStudioBackup } from '../backup';
+import { exportFavorites, splitPresets } from '../privatePresets';
 import { useStudio } from '../store';
 import { MarketPicker, Notice, go } from '../ui';
+import { CachePanel } from './CachePanel';
 
 export function SettingsPage() {
   const studio = useStudio();
   const { settings, updateSettings, notify } = studio;
   const [picker, setPicker] = useState(false);
+  const [withPrivate, setWithPrivate] = useState(false);
   const [caps, setCaps] = useState<string>('');
 
   useEffect(() => {
@@ -17,9 +20,13 @@ export function SettingsPage() {
   }, []);
 
   function exportBackup() {
+    // Lo privado no sale en el archivo, salvo pedido expreso de una sesión autorizada.
+    const include = studio.privateAllowed && withPrivate;
+    const favFixtures = exportFavorites(studio.favFixtures, include);
+    const presets = include ? studio.presets : splitPresets(studio.presets).open;
     const payload = buildStudioBackup({
-      settings: studio.settings, profiles: studio.profiles, presets: studio.presets, systems: studio.systems,
-      favFixtures: studio.favFixtures, favTeams: studio.favTeams, bets: studio.bets,
+      settings: studio.settings, profiles: studio.profiles, presets, systems: studio.systems,
+      favFixtures, favTeams: studio.favTeams, bets: studio.bets,
     });
     const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }));
     const a = document.createElement('a');
@@ -27,7 +34,7 @@ export function SettingsPage() {
     a.download = `bet-practice-studio-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    notify('Respaldo descargado');
+    notify(include ? 'Respaldo descargado CON la configuración privada: no lo compartas' : 'Respaldo descargado');
   }
 
   async function importBackup(file: File) {
@@ -54,7 +61,7 @@ export function SettingsPage() {
         <label className="st-field">Partidos por página
           <select value={settings.pageSize} onChange={e => updateSettings({ pageSize: Number(e.target.value) })}>{[20, 40, 60, 100].map(n => <option key={n}>{n}</option>)}</select>
         </label>
-        <p className="st-hint">Perfiles de Cuota Real: <button type="button" className="st-link" onClick={() => go('cuota-real')}>gestionar perfiles</button> · Ligas favoritas: {settings.favoriteLeagues.length} (márcalas en Prepartido → Ligas).</p>
+        <p className="st-hint">Perfiles de Cuota Justa: <button type="button" className="st-link" onClick={() => go('cuota-real')}>gestionar perfiles</button> · Ligas favoritas: {settings.favoriteLeagues.length} (márcalas en Prepartido → Ligas).</p>
       </section>
       <section className="st-card">
         <h3>Respaldo</h3>
@@ -63,10 +70,14 @@ export function SettingsPage() {
           <button type="button" className="st-btn primary" onClick={exportBackup}><Download size={14} /> Descargar respaldo JSON</button>
           <label className="st-btn ghost"><Upload size={14} /> Restaurar<input type="file" accept=".json,application/json" hidden onChange={e => { const f = e.target.files?.[0]; if (f) void importBackup(f); e.target.value = ''; }} /></label>
         </div>
+        {studio.privateAllowed && (
+          <label className="st-check"><input type="checkbox" checked={withPrivate} onChange={e => setWithPrivate(e.target.checked)} /> Incluir presets privados (el archivo no va cifrado; el servidor ya guarda una copia)</label>
+        )}
         <h3 className="st-h3">Datos</h3>
         <Notice kind="info">Fuente: API-Football a través del backend propio ({REAL_API_BASE.replace(/^https?:\/\//, '')}). Módulos reales: {caps || '…'}. Sin cuotas históricas, córners, tarjetas ni eventos minuto a minuto en esta integración.</Notice>
         <p className="st-hint">La versión anterior con datos de demostración sigue disponible: <a className="st-link" href="#/demo">abrir modo demostración</a>.</p>
       </section>
+      <CachePanel />
     </div>
   );
 }

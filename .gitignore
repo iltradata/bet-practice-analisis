@@ -10,3 +10,10 @@ dist/
 *.pem
 *.key
 secrets.json
+# Respaldos y copias locales (pueden tener datos privados)
+bet-practice-*.json
+*.sqlite-*
+*.sqlite3-*
+*.bundle
+capturas*/
+AUDITORIA_CACHE.md

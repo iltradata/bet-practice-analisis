@@ -445,7 +445,7 @@ function MarketBlock({
               <tr className="unavailable-row">
                 <td colSpan={6}>
                   Otros mercados (1X2, BTTS, más de 1,5/2,5, córners, tarjetas): <b>datos no disponibles</b> — el backend solo calcula muestra
-                  histórica real para Más de 0,5 HT. Sus cuotas reales pueden verse en Cuotas.
+                  histórica real para Más de 0,5 HT. Sus cuotas justas pueden verse en Cuotas.
                 </td>
               </tr>
             </tbody>
@@ -510,7 +510,7 @@ function OddsBlock({
       <h3>Cuotas del proveedor</h3>
       {!odds && (
         <button type="button" className="btn primary" onClick={() => onLoad(false)}>
-          Cargar cuotas reales
+          Cargar cuotas justas
         </button>
       )}
       {odds?.status === 'loading' && <p className="muted">Consultando cuotas…</p>}

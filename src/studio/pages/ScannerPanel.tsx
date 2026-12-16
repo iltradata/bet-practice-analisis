@@ -4,10 +4,10 @@
 import { useEffect, useState } from 'react';
 import { ChevronDown, Clock3, MapPin, Trophy } from 'lucide-react';
 import type { RealAnalysis, RealFixtureStats, RealIndicator, RealTeamStats } from '../../realApi';
-import { cachedScanner, loadScanner, loadStats, type StudioFixture } from '../data';
+import { cachedScanner, loadScanner, loadStats, savedStats, type StudioFixture } from '../data';
 import type { MarketDef, TeamIndex } from '../engine';
 import { compareSources, competitionAudit, type CriteriaResult } from '../prematch';
-import { shortDate } from '../ui';
+import { dateTime, shortDate } from '../ui';
 import { competitionEs, countryEs } from '../competitions';
 
 // ---------- estado de apertura (puro, probado) ----------
@@ -32,14 +32,19 @@ export function frequencyColor(value: number | null): string {
   const k = (pct - lo.at) / (up.at - lo.at || 1);
   return `hsl(${lo.h + (up.h - lo.h) * k} ${lo.s + (up.s - lo.s) * k}% ${lo.l + (up.l - lo.l) * k}%)`;
 }
-export function scannerStatus(a: RealAnalysis | null | undefined): { cls: string; label: string } {
-  if (!a) return { cls: 'none', label: 'Sin consultar' };
-  if (a.data_status === 'available') return { cls: 'ok', label: 'Disponible' };
-  if (a.data_status === 'partial') return { cls: 'partial', label: 'Muestra parcial' };
-  if (a.data_status === 'historical_reference_only') return { cls: 'partial', label: 'Solo referencia histórica' };
-  return { cls: 'err', label: 'Sin datos' };
+/** Disponibilidad del análisis del Escáner (no es el porcentaje, ni el promedio, ni los siete puntos de criterios).
+ *  none = sin consultar (gris) · ok = available (verde) · partial = partial o historical_reference_only (naranja) ·
+ *  err = unavailable, sin datos (rojo) · error de consulta → SCANNER_FETCH_ERROR (rojo). */
+export type ScannerStatus = { cls: 'none' | 'ok' | 'partial' | 'err'; label: string; tip: string };
+export function scannerStatus(a: RealAnalysis | null | undefined): ScannerStatus {
+  if (!a) return { cls: 'none', label: 'Sin consultar', tip: 'Análisis todavía no consultado.' };
+  if (a.data_status === 'available') return { cls: 'ok', label: 'Disponible', tip: 'Análisis del Escáner disponible con datos completos.' };
+  if (a.data_status === 'partial') return { cls: 'partial', label: 'Muestra parcial', tip: 'Análisis disponible con muestra parcial. Algunos datos están incompletos.' };
+  if (a.data_status === 'historical_reference_only') return { cls: 'partial', label: 'Solo referencia histórica', tip: 'Análisis disponible con muestra parcial. Algunos datos están incompletos (solo referencia histórica).' };
+  return { cls: 'err', label: 'Sin datos', tip: 'El Escáner no tiene datos suficientes para este partido.' };
 }
-export const competitionLabel = (name: string) => `SOLO ${name.toUpperCase()}`;
+export const SCANNER_FETCH_ERROR: ScannerStatus = { cls: 'err', label: 'Error al consultar', tip: 'No se pudo recuperar el análisis del Escáner.' };
+export const competitionLabel = (name: string) => `MISMA COMP. · ${name.toUpperCase()}`;
 export const seasonsText = (seasons: number[]) => `temporadas ${seasons.join(' y ')}`;
 const REASONS: Record<string, string> = {
   invalid_date: 'fecha inválida', not_before_kickoff: 'no es anterior al partido', not_finished: 'no finalizado', friendly: 'amistoso',
@@ -247,9 +252,11 @@ export function ScannerView({ fx, analysis, stats, competition, error, loading }
   );
 }
 
-/** Contenedor: reutiliza el resultado en memoria o lo pide una sola vez al backend (que además lo guarda 24 h). */
-export function ScannerPanel({ fx, competition, onLoaded }: { fx: StudioFixture; competition: CompetitionInfo; onLoaded: (a: RealAnalysis | 'error') => void }) {
-  const [analysis, setAnalysis] = useState<RealAnalysis | null>(() => cachedScanner(fx.id));
+/** Contenedor: reutiliza el resultado en memoria o lo pide una sola vez al backend (que además lo guarda 24 h).
+ *  Con `saved` (copia de más de 24 h) no consulta nada: las estadísticas complementarias se piden con su botón. */
+export function ScannerPanel({ fx, competition, saved, onLoaded }: { fx: StudioFixture; competition: CompetitionInfo; saved?: RealAnalysis; onLoaded: (a: RealAnalysis | 'error') => void }) {
+  const [analysis, setAnalysis] = useState<RealAnalysis | null>(() => cachedScanner(fx.id) ?? saved ?? null);
+  const [askStats, setAskStats] = useState(!saved);
   const [stats, setStats] = useState<RealFixtureStats | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(!analysis);
@@ -261,10 +268,24 @@ export function ScannerPanel({ fx, competition, onLoaded }: { fx: StudioFixture;
         catch (e) { if (!alive) return; setError(`El Escáner no pudo calcular este partido: ${(e as Error).message}`); onLoaded('error'); }
       }
       if (alive) setLoading(false);
+      if (!askStats) {
+        const s = (await savedStats([fx.id])).get(fx.id);
+        if (alive && s) setStats(s.data);
+        return;
+      }
       try { const s = await loadStats(fx.id); if (alive) setStats(s); } catch { /* complementario: su fallo no afecta las siete frecuencias */ }
     })();
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fx.id]);
-  return <ScannerView fx={fx} analysis={analysis} stats={stats} competition={competition} error={error} loading={loading} />;
+  }, [fx.id, askStats]);
+  return (
+    <>
+      {saved && analysis === saved && (
+        <p className="bp-note" role="status">Análisis guardado el {dateTime(saved.updated_at)}, mostrado sin consultar la API.
+          {!askStats && !stats && <> <button type="button" className="bp-a" onClick={() => setAskStats(true)}>Cargar estadísticas complementarias (usa consultas)</button></>}
+        </p>
+      )}
+      <ScannerView fx={fx} analysis={analysis} stats={stats} competition={competition} error={error} loading={loading} />
+    </>
+  );
 }

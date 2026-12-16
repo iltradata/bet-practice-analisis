@@ -1,4 +1,4 @@
-// Perfil: perfiles del usuario (cuota real, PPG, estadísticas, rachas, criterios) y sus favoritos.
+// Perfil: perfiles del usuario (cuota justa, PPG, estadísticas, rachas, criterios) y sus favoritos.
 import { HOUSES } from '../bookmakers';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { loadLeagues, type LeagueInfo } from '../data';
@@ -82,8 +82,8 @@ export function Profile() {
         <h3 style={{ marginTop: 18 }}>Presets</h3>
         <PresetManager presets={presets} savePresets={savePresets} currentId={settings.activePresetId ?? ''}
           onLoad={p => updateSettings({ activePresetId: p.id })} />
-        <p className="bp-note">SNIPER y 7 CRITERIOS vienen predeterminados. Los filtros y rangos se editan y guardan desde <button type="button" className="bp-a" onClick={() => go('prepartido')}>1 GOL PRIMER TIEMPO</button> → Filtros → Guardar cambios.</p>
-        <p className="bp-note" style={{ marginTop: 14 }}>El perfil activo decide la muestra de la cuota real, el PPG, las estadísticas, las rachas, los criterios y los mercados de «Mis mercados» en Pre partido.</p>
+        <p className="bp-note">7 CRITERIOS y RACHA SIN GOL HT 2+ vienen predeterminados. Los filtros y rangos se editan y guardan desde <button type="button" className="bp-a" onClick={() => go('prepartido')}>1 GOL PRIMER TIEMPO</button> → Filtros → Guardar cambios.</p>
+        <p className="bp-note" style={{ marginTop: 14 }}>El perfil activo decide la muestra de la cuota justa, el PPG, las estadísticas, las rachas, los criterios y los mercados de «Mis mercados» en Pre partido.</p>
       </aside>
       <section className="bp-profile-main">
         <div className="bp-row between" style={{ marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
@@ -97,7 +97,7 @@ export function Profile() {
         </div>
         <div className="bp-profile-cols">
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <Box title="Perfil de cuota real">
+            <Box title="Perfil de cuota justa">
               <RealOddsTable profiles={profiles} saveProfiles={saveProfiles} chosen={draft.realId} onChoose={id => patch({ realId: id })} />
             </Box>
             <Box title="Perfil de PPG (temporada actual)">
@@ -133,7 +133,7 @@ export function Profile() {
                 selected={draft.favStreaks} onToggle={id => patch({ favStreaks: draft.favStreaks.includes(id) ? draft.favStreaks.filter(x => x !== id) : draft.favStreaks.length < 3 ? [...draft.favStreaks, id] : draft.favStreaks })} />
             </Box>
             <Box title="Favoritos · Casas de apuestas">
-              <p className="bp-note">La primera marcada es la casa por defecto en Pre partido. «Mejor cuota» toma la más alta entre Betano, Rushbet, BetPlay y 1xBet.</p>
+              <p className="bp-note">La primera marcada es la casa por defecto en Pre partido. «Mejor cuota» toma la más alta entre Betano, 1xBet y Bet365.</p>
               <div className="bp-list">
                 <label><input type="checkbox" checked={!draft.favBooks.length} onChange={() => patch({ favBooks: [] })} />Mejor cuota</label>
                 {BOOKS.map(b => (

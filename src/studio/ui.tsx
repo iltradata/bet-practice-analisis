@@ -24,6 +24,7 @@ export function shiftDate(key: string, days: number): string {
   return dateKey(d);
 }
 export const hour = (iso: string) => new Intl.DateTimeFormat('es-CO', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso));
+export const dateTime = (iso: string) => new Intl.DateTimeFormat('es-CO', { timeZone: TZ, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso)).replace(',', '');
 export const shortDate = (iso: string) => new Intl.DateTimeFormat('es-CO', { timeZone: TZ, day: '2-digit', month: '2-digit', year: '2-digit' }).format(new Date(iso));
 export const longDay = (key: string) =>
   new Intl.DateTimeFormat('es-CO', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(`${key}T12:00:00-05:00`));

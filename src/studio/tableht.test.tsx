@@ -1,4 +1,4 @@
-// Tabla especializada Más de 0,5 HT: cuatro casas, mejor cuota, valor, buscador en español y columnas.
+// Tabla especializada Más de 0,5 HT: tres casas, mejor cuota, valor, buscador en español y columnas.
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { BOOK_OPTIONS, HOUSES, houseOf, houseQuotes, isBookOption, pickQuote, valueVsFair } from './bookmakers';
@@ -23,36 +23,38 @@ const odds = {
   ],
 };
 
-describe('cuatro casas autorizadas', () => {
-  it('el selector ofrece solo Mejor cuota, Betano, Rushbet, BetPlay y 1xBet (por defecto Mejor cuota)', () => {
-    expect(BOOK_OPTIONS.map(o => o.label)).toEqual(['Mejor cuota', 'Betano', 'Rushbet', 'BetPlay', '1xBet']);
+describe('tres casas autorizadas', () => {
+  it('opciones: Mejor cuota, Betano, 1xBet y Bet365 (por defecto Mejor cuota)', () => {
+    expect(BOOK_OPTIONS.map(o => o.label)).toEqual(['Mejor cuota', 'Betano', '1xBet', 'Bet365']);
+    expect(isBookOption('rushbet')).toBe(false);
+    expect(isBookOption('betplay')).toBe(false);
     expect(BOOK_OPTIONS[0].id).toBe('best');
-    expect(isBookOption('Bet365')).toBe(false);
+    expect(isBookOption('bet365')).toBe(true);
+    expect(isBookOption('pinnacle')).toBe(false);
   });
   it('identifica por nombre exacto del proveedor, sin coincidencias parciales', () => {
     expect(houseOf('Betano')?.id).toBe('betano');
     expect(houseOf('1xBet')?.id).toBe('1xbet');
-    expect(houseOf('BetPlay')?.id).toBe('betplay');
-    expect(houseOf('Rushbet')?.id).toBe('rushbet');
+    expect(houseOf('BetPlay')).toBeNull(); // retiradas: no existen en API-Football
+    expect(houseOf('Rushbet')).toBeNull();
     expect(houseOf('Betano.de')).toBeNull();
-    expect(houseOf('Bet365')).toBeNull();
+    expect(houseOf('Bet365')?.id).toBe('bet365');
     expect(houseOf('Pinnacle')).toBeNull();
   });
   it('toma solo el mercado exacto Over 0.5 del primer tiempo', () => {
     const q = Object.fromEntries(houseQuotes(odds, htOver).map(x => [x.house.id, x.odd]));
-    expect(q).toEqual({ betano: 1.44, rushbet: null, betplay: null, '1xbet': 1.47 });
+    expect(q).toEqual({ betano: 1.44, '1xbet': 1.47, bet365: 1.6 });
   });
-  it('mejor cuota = la más alta de las cuatro; Bet365, Pinnacle y Betano.de no participan', () => {
+  it('mejor cuota = la más alta de las tres; Pinnacle, Rushbet y Betano.de no participan', () => {
     const best = pickQuote(houseQuotes(odds, htOver), 'best');
-    expect([best?.house.label, best?.odd]).toEqual(['1xBet', 1.47]);
-    expect(bookOddsFor(odds, htOver).map(b => b.bookmaker)).toEqual(['1xBet', 'Betano']);
+    expect([best?.house.label, best?.odd]).toEqual(['Bet365', 1.6]);
+    expect(bookOddsFor(odds, htOver).map(b => b.bookmaker)).toEqual(['Bet365', '1xBet', 'Betano']);
   });
   it('una casa concreta muestra solo su precio y si no tiene, no disponible (nunca otra casa)', () => {
     const quotes = houseQuotes(odds, htOver);
     expect(pickQuote(quotes, 'betano')).toMatchObject({ odd: 1.44 });
     expect(pickQuote(quotes, '1xbet')).toMatchObject({ odd: 1.47 });
-    expect(pickQuote(quotes, 'rushbet')).toBeNull();
-    expect(pickQuote(quotes, 'betplay')).toBeNull();
+    expect(pickQuote(quotes, 'bet365')).toMatchObject({ odd: 1.6 });
     expect(pickQuote(houseQuotes(null, htOver), 'best')).toBeNull();
   });
   it('valor = (cuota casa / cuota justa − 1) × 100', () => {
@@ -61,7 +63,7 @@ describe('cuatro casas autorizadas', () => {
     expect(valueVsFair(null, 1.63)).toBeNull();
     expect(valueVsFair(1.5, null)).toBeNull();
   });
-  it('hay exactamente cuatro casas', () => expect(HOUSES).toHaveLength(4));
+  it('hay exactamente tres casas', () => expect(HOUSES).toHaveLength(3));
 });
 
 describe('buscador de competiciones en español', () => {

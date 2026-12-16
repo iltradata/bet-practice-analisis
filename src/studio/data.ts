@@ -6,6 +6,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { getValue, setValue } from '../storage';
 import { REAL_API_BASE, REAL_TIMEZONE, RealApiError, realApi, type RealAnalysis, type RealFixture, type RealOdds, type RealFixtureStats } from '../realApi';
 import type { HistMatch } from './engine';
+import type { FavOrigin } from './favorites';
+import type { DayPlan, SavedState } from './dayAnalysis';
+import { trace } from './trace';
 
 export type StudioFixture = RealFixture & {
   league_id?: number | null;
@@ -15,6 +18,10 @@ export type StudioFixture = RealFixture & {
   halftime?: { home: number | null; away: number | null } | null;
   /** Instantánea guardada al marcar favorito: mercado principal, cuota de la casa (si estaba cargada) y perfil. */
   pick?: { marketId: string; odd: number | null; bookmaker: string | null; strategy: string; savedAt: string; vip?: boolean };
+  /** Estrategias con las que se seleccionó (todas, en orden). Ausente en favoritos anteriores a este registro. */
+  origins?: FavOrigin[];
+  /** Se guardó antes de registrar estrategias y después se volvió a seleccionar con alguna. */
+  legacyOrigin?: boolean;
 };
 
 type RawHistory = {
@@ -27,6 +34,8 @@ type RawHistory = {
   count: number;
   season_closed: boolean;
   updated_at: string;
+  /** Vencimiento de la caché compartida del backend (ausente en respuestas de versiones anteriores). */
+  expires_at?: string | null;
   data_status: string;
 };
 
@@ -40,6 +49,7 @@ export type LeagueHistory = {
   matches: HistMatch[];
   closed: boolean;
   savedAt: string;
+  expiresAt: string | null;
   fromCache: boolean;
 };
 
@@ -109,15 +119,24 @@ function dedupe<T>(key: string, task: () => Promise<T>): Promise<T> {
   return promise;
 }
 
+// ---------- vencimientos ----------
+/** Manda el vencimiento que informa el backend; si no lo informa, la vigencia propia de cada dato. */
+export function expiryOf(expiresAt: string | null | undefined, at: number, ttl: number): number {
+  const t = expiresAt ? Date.parse(expiresAt) : NaN;
+  return Number.isFinite(t) ? t : at + ttl;
+}
+
 // ---------- históricos de liga ----------
 const CURRENT_TTL = 6 * 3600_000;
 const CLOSED_TTL = 7 * 24 * 3600_000;
 const memory = new Map<string, LeagueHistory>();
+/** Temporadas pedidas en esta sesión que fallaron y no tienen copia: la fila se calcula con las demás, como siempre. */
+const failedHistories = new Set<string>();
 
 export function toHistory(raw: RawHistory, fromCache = false): LeagueHistory {
   return {
     leagueId: raw.league.id, season: raw.league.season, name: raw.league.name ?? null, country: raw.league.country ?? null,
-    logo: raw.league.logo ?? null, flag: raw.league.flag ?? null, closed: raw.season_closed, savedAt: raw.updated_at, fromCache,
+    logo: raw.league.logo ?? null, flag: raw.league.flag ?? null, closed: raw.season_closed, savedAt: raw.updated_at, expiresAt: raw.expires_at ?? null, fromCache,
     matches: raw.matches.map(m => ({
       id: m.id, date: m.date, t: Date.parse(m.date), round: m.round, status: m.status, home: m.home, away: m.away,
       ft: m.ft, ht: m.ht, leagueId: raw.league.id, season: raw.league.season,
@@ -126,37 +145,71 @@ export function toHistory(raw: RawHistory, fromCache = false): LeagueHistory {
 }
 
 function fresh(h: LeagueHistory) {
-  const age = Date.now() - Date.parse(h.savedAt);
-  return Number.isFinite(age) && age < (h.closed ? CLOSED_TTL : CURRENT_TTL);
+  const at = Date.parse(h.savedAt);
+  return Number.isFinite(at) && Date.now() < expiryOf(h.expiresAt, at, h.closed ? CLOSED_TTL : CURRENT_TTL);
 }
+
+/** Un histórico nuevo no reemplaza al guardado si llega vacío o con una caída grande de partidos (respuesta incompleta). */
+export const isHistoryComplete = (prev: number, next: number) => prev === 0 || next >= prev * 0.9;
 
 export async function loadHistory(leagueId: number, season: number): Promise<LeagueHistory> {
   const key = `hist:${leagueId}:${season}`;
   const mem = memory.get(key);
-  if (mem && fresh(mem)) return mem;
+  if (mem && fresh(mem)) { trace('history', 'cache'); return mem; }
   return dedupe(key, async () => {
     const stored = await getValue<RawHistory | null>('cache', key, null);
     if (stored) {
       const h = toHistory(stored, true);
-      if (fresh(h)) { memory.set(key, h); return h; }
+      if (fresh(h)) { memory.set(key, h); trace('history', 'cache'); return h; }
     }
+    trace('history', stored ? 'expired' : 'missing');
     try {
       const raw = await queued(() => getJson<RawHistory>('/api/v1/betpractice/league-history', { league: leagueId, season }));
+      if (stored && !isHistoryComplete(stored.matches.length, raw.matches.length)) throw new RealApiError('El histórico nuevo llegó incompleto: se conserva el guardado.', 'provider');
       await setValue('cache', key, raw).catch(() => undefined);
       const h = toHistory(raw);
       memory.set(key, h);
       return h;
     } catch (error) {
-      if (stored) { const h = toHistory(stored, true); memory.set(key, h); return h; } // copia guardada (no actual), se indica en la UI
+      if (stored) { const h = toHistory(stored, true); memory.set(key, h); trace('history', 'stale'); return h; } // copia guardada (no actual), se indica en la UI
+      trace('history', 'error');
+      failedHistories.add(historyKey(leagueId, season));
       throw error;
     }
   });
 }
 
-export async function loadLeagues(): Promise<LeagueInfo[]> {
+/** Para ANALIZAR: si la temporada no se pudo renovar, avisa con un error (la copia guardada sigue en uso). */
+export async function renewHistory(leagueId: number, season: number): Promise<LeagueHistory> {
+  const h = await loadHistory(leagueId, season);
+  if (!fresh(h)) throw new RealApiError('No se pudo renovar: se conserva la copia guardada.', 'provider');
+  return h;
+}
+
+/** Copia guardada de una temporada, aunque haya vencido. Nunca consulta al backend ni escribe. */
+export async function savedHistory(leagueId: number, season: number): Promise<LeagueHistory | null> {
+  const key = `hist:${leagueId}:${season}`;
+  const mem = memory.get(key);
+  if (mem) return mem;
+  const stored = await getValue<RawHistory | null>('cache', key, null);
+  if (!stored) return null;
+  const h = toHistory(stored, true);
+  memory.set(key, h);
+  return h;
+}
+
+const LEAGUES_SAVED_TTL = 30 * 24 * 3600_000;
+/** `saved`: vale la copia guardada aunque tenga más de un día (para saber si es liga o copa al abrir). */
+export async function loadLeagues(saved: boolean | 'only' = false): Promise<LeagueInfo[]> {
+  if (saved === 'only') return (await getValue<{ items: LeagueInfo[] } | null>('cache', 'leagues', null))?.items ?? []; // nunca consulta
+  if (saved) {
+    const copy = await getValue<{ items: LeagueInfo[]; updated_at: string } | null>('cache', 'leagues', null);
+    if (copy && Date.now() - Date.parse(copy.updated_at) < LEAGUES_SAVED_TTL) { trace('leagues', 'cache'); return copy.items; }
+  }
   return dedupe('leagues', async () => {
     const stored = await getValue<{ items: LeagueInfo[]; updated_at: string } | null>('cache', 'leagues', null);
-    if (stored && Date.now() - Date.parse(stored.updated_at) < 24 * 3600_000) return stored.items;
+    if (stored && Date.now() - Date.parse(stored.updated_at) < 24 * 3600_000) { trace('leagues', 'cache'); return stored.items; }
+    trace('leagues', stored ? 'expired' : 'missing');
     try {
       const raw = await queued(() => getJson<{ items: LeagueInfo[]; updated_at: string }>('/api/v1/betpractice/leagues', {}));
       await setValue('cache', 'leagues', raw).catch(() => undefined);
@@ -169,79 +222,131 @@ export async function loadLeagues(): Promise<LeagueInfo[]> {
 }
 
 // ---------- partidos del día ----------
-export type FixturesState = { items: StudioFixture[]; updatedAt: string | null; stale: boolean; error: string | null; loading: boolean; errorKind: string | null };
-const fixturesMemory = new Map<string, { items: StudioFixture[]; updatedAt: string; at: number }>();
+export type FixturesState = { items: StudioFixture[]; updatedAt: string | null; stale: boolean; /** Lista guardada ya vencida: se muestra sin consultar. */ old: boolean; error: string | null; loading: boolean; errorKind: string | null };
+type DayEntry = { items: StudioFixture[]; updatedAt: string; expiresAt: number };
+const FIXTURES_TTL = 60_000;
+const fixturesMemory = new Map<string, DayEntry>();
+/** Inicio de cada partido visto: permite saber si un análisis guardado se hizo con el partido ya empezado. */
+const kickoffs = new Map<number, number>();
+const remember = (date: string, e: DayEntry) => { fixturesMemory.set(date, e); for (const f of e.items) kickoffs.set(f.id, Date.parse(f.date)); };
 
+/** Lista guardada de una fecha, aunque haya vencido. Nunca consulta al backend ni escribe. */
+export async function savedFixtures(date: string): Promise<{ items: StudioFixture[]; updatedAt: string; old: boolean } | null> {
+  const e = fixturesMemory.get(date) ?? await getValue<Partial<DayEntry> & { items: StudioFixture[]; updatedAt: string } | null>('cache', `real-fixtures-${date}`, null);
+  if (!e?.items?.length) return null;
+  for (const f of e.items) kickoffs.set(f.id, Date.parse(f.date));
+  trace('fixtures', 'cache');
+  return { items: e.items, updatedAt: e.updatedAt, old: !(e.expiresAt && Date.now() < e.expiresAt) };
+}
+
+/** Primero lo guardado (memoria e IndexedDB) si sigue vigente; si no, el backend. `force` = actualización pedida por el usuario. */
 export async function loadFixtures(date: string, force = false): Promise<{ items: StudioFixture[]; updatedAt: string; stale: boolean; error?: RealApiError }> {
   const mem = fixturesMemory.get(date);
-  if (!force && mem && Date.now() - mem.at < 60_000) return { items: mem.items, updatedAt: mem.updatedAt, stale: false };
+  if (!force && mem && Date.now() < mem.expiresAt) { trace('fixtures', 'cache'); return { items: mem.items, updatedAt: mem.updatedAt, stale: false }; }
   return dedupe(`fx:${date}:${force}`, async () => {
+    const stored = await getValue<Partial<DayEntry> & { items: StudioFixture[]; updatedAt: string } | null>('cache', `real-fixtures-${date}`, null);
+    if (stored) for (const f of stored.items) kickoffs.set(f.id, Date.parse(f.date));
+    if (!force && stored?.expiresAt && Date.now() < stored.expiresAt) {
+      remember(date, stored as DayEntry);
+      trace('fixtures', 'cache');
+      return { items: stored.items, updatedAt: stored.updatedAt, stale: false };
+    }
+    trace('fixtures', force ? 'manual' : stored ? 'expired' : 'missing');
     try {
-      const res = await realApi.fixtures(date);
-      const value = { items: res.items as StudioFixture[], updatedAt: res.updated_at, at: Date.now() };
-      fixturesMemory.set(date, value);
-      await setValue('cache', `real-fixtures-${date}`, { items: res.items, updatedAt: res.updated_at }).catch(() => undefined);
+      const res = await realApi.fixtures(date, undefined, force);
+      if (!res.items.length && stored?.items.length) throw new RealApiError('La lista nueva llegó vacía: se conserva la guardada.', 'provider');
+      const value: DayEntry = { items: res.items as StudioFixture[], updatedAt: res.updated_at, expiresAt: expiryOf(res.expires_at, Date.now(), FIXTURES_TTL) };
+      remember(date, value);
+      await setValue('cache', `real-fixtures-${date}`, value).catch(() => undefined);
       return { items: value.items, updatedAt: value.updatedAt, stale: false };
     } catch (error) {
-      const stored = await getValue<{ items: StudioFixture[]; updatedAt: string } | null>('cache', `real-fixtures-${date}`, null);
-      if (stored) return { items: stored.items, updatedAt: stored.updatedAt, stale: true, error: error as RealApiError };
+      if (stored) { trace('fixtures', 'stale'); return { items: stored.items, updatedAt: stored.updatedAt, stale: true, error: error as RealApiError }; }
+      trace('fixtures', 'error');
       throw error;
     }
   });
 }
 
-export function useFixtures(date: string, refreshKey = 0) {
-  const [state, setState] = useState<FixturesState>({ items: [], updatedAt: null, stale: false, error: null, loading: true, errorKind: null });
+/** `saved`: si hay una lista guardada se muestra tal cual, sin consultar, hasta que el usuario pida actualizar.
+ *  `version`: al cambiar, vuelve a leer lo guardado. */
+export function useFixtures(date: string, refreshKey = 0, saved = false, version = 0) {
+  const [state, setState] = useState<FixturesState>({ items: [], updatedAt: null, stale: false, old: false, error: null, loading: true, errorKind: null });
   const last = useRef(refreshKey);
   useEffect(() => {
     let alive = true;
     const force = last.current !== refreshKey;
     last.current = refreshKey;
     setState(s => ({ ...s, loading: true }));
-    loadFixtures(date, force)
-      .then(r => alive && setState({ items: r.items, updatedAt: r.updatedAt, stale: r.stale, loading: false,
+    const load = async () => {
+      const copy = saved && !force ? await savedFixtures(date) : null;
+      return copy ? { ...copy, stale: false, error: undefined } : { ...(await loadFixtures(date, force)), old: false };
+    };
+    load()
+      .then(r => alive && setState({ items: r.items, updatedAt: r.updatedAt, stale: r.stale, old: r.old, loading: false,
         error: r.error ? r.error.message : null, errorKind: r.error ? r.error.kind : null }))
-      .catch((e: RealApiError) => alive && setState({ items: [], updatedAt: null, stale: false, loading: false, error: e.message ?? 'Error', errorKind: e.kind ?? 'provider' }));
+      .catch((e: RealApiError) => alive && setState({ items: [], updatedAt: null, stale: false, old: false, loading: false, error: e.message ?? 'Error', errorKind: e.kind ?? 'provider' }));
     return () => { alive = false; };
-  }, [date, refreshKey]);
+  }, [date, refreshKey, saved, version]);
   return state;
 }
 
 // ---------- históricos para un conjunto de ligas (carga progresiva) ----------
-export type HistoryStatus = 'loading' | 'ready' | 'error';
+/** missing = no hay copia guardada y no se pidió al backend. */
+export type HistoryStatus = 'loading' | 'ready' | 'error' | 'missing';
+/**
+ * Cuándo consultar al backend: `stale` = lo que falte o haya vencido; `missing` = solo lo que no esté guardado;
+ * `never` = nunca. En los dos últimos, lo guardado se muestra aunque haya vencido.
+ */
+export type HistoryNetwork = 'stale' | 'missing' | 'never';
 export type HistoriesState = {
   histories: Map<string, LeagueHistory>;
   status: Map<string, HistoryStatus>;
   errors: Map<string, string>;
   matches: HistMatch[];
   pending: number;
+  /** Fecha de la copia vencida más antigua que se está mostrando (null = todo vigente). */
+  oldest: string | null;
 };
 
 export function historyKey(leagueId: number, season: number) {
   return `${leagueId}:${season}`;
 }
 
-export function useHistories(keys: { leagueId: number; season: number }[]): HistoriesState {
+export function useHistories(keys: { leagueId: number; season: number }[], network: HistoryNetwork = 'stale', version = 0): HistoriesState {
   const signature = useMemo(() => [...new Set(keys.map(k => historyKey(k.leagueId, k.season)))].sort().join(','), [keys]);
   const [histories, setHistories] = useState(new Map<string, LeagueHistory>());
   const [status, setStatus] = useState(new Map<string, HistoryStatus>());
   const [errors, setErrors] = useState(new Map<string, string>());
+  const asked = useRef({ network, keys: new Map<string, Promise<LeagueHistory>>() }); // con `missing`, cada temporada se pide una sola vez
   useEffect(() => {
     let alive = true;
     const wanted = signature ? signature.split(',') : [];
     setStatus(prev => {
       const next = new Map(prev);
-      for (const k of wanted) if (!next.has(k) || next.get(k) === 'error') next.set(k, 'loading');
+      for (const k of wanted) if (!next.has(k) || (network === 'stale' && next.get(k) === 'error')) next.set(k, 'loading');
       return next;
     });
+    if (asked.current.network !== network) asked.current = { network, keys: new Map() };
     for (const k of wanted) {
-      if (histories.has(k)) continue;
+      if (network === 'stale' && histories.has(k)) continue;
       const [leagueId, season] = k.split(':').map(Number);
-      loadHistory(leagueId, season)
+      const load = async () => {
+        const copy = network === 'stale' ? null : await savedHistory(leagueId, season);
+        if (copy || network === 'never') return copy;
+        if (network === 'stale') return loadHistory(leagueId, season);
+        const before = asked.current.keys.get(k);
+        if (before) return before;
+        const request = loadHistory(leagueId, season);
+        asked.current.keys.set(k, request);
+        if (alive) setStatus(prev => new Map(prev).set(k, 'loading'));
+        return request;
+      };
+      load()
         .then(h => {
           if (!alive) return;
-          setHistories(prev => new Map(prev).set(k, h));
-          setStatus(prev => new Map(prev).set(k, 'ready'));
+          if (!h) { setStatus(prev => (prev.get(k) === 'error' ? prev : new Map(prev).set(k, failedHistories.has(k) ? 'error' : 'missing'))); return; }
+          setHistories(prev => (prev.get(k) === h ? prev : new Map(prev).set(k, h)));
+          setStatus(prev => (prev.get(k) === 'ready' ? prev : new Map(prev).set(k, 'ready')));
         })
         .catch((e: RealApiError) => {
           if (!alive) return;
@@ -251,7 +356,11 @@ export function useHistories(keys: { leagueId: number; season: number }[]): Hist
     }
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [signature]);
+  }, [signature, network, version]);
+  const oldest = useMemo(() => {
+    const old = (signature ? signature.split(',') : []).map(k => histories.get(k)).filter((h): h is LeagueHistory => !!h && !fresh(h)).map(h => h.savedAt).sort();
+    return old[0] ?? null;
+  }, [histories, signature]);
   const matches = useMemo(() => {
     const wanted = new Set(signature ? signature.split(',') : []);
     const out: HistMatch[] = [];
@@ -259,96 +368,117 @@ export function useHistories(keys: { leagueId: number; season: number }[]): Hist
     return out;
   }, [histories, signature]);
   const pending = useMemo(() => [...status.entries()].filter(([k, s]) => s === 'loading' && signature.split(',').includes(k)).length, [status, signature]);
-  return { histories, status, errors, matches, pending };
+  return { histories, status, errors, matches, pending, oldest };
 }
 
-// ---------- cuotas y estadísticas (bajo demanda) ----------
-const ODDS_TTL = 15 * 60_000;
-const oddsMemory = new Map<number, { data: RealOdds; at: number }>();
-export async function loadOdds(fixtureId: number): Promise<RealOdds> {
-  const mem = oddsMemory.get(fixtureId);
-  if (mem && Date.now() - mem.at < ODDS_TTL) return mem.data;
-  return dedupe(`odds:${fixtureId}`, async () => {
-    const stored = await getValue<{ data: RealOdds; at: number } | null>('cache', `odds-${fixtureId}`, null).catch(() => null);
-    if (stored && Date.now() - stored.at < ODDS_TTL) { oddsMemory.set(fixtureId, stored); return stored.data; }
-    const data = await queued(() => realApi.odds(fixtureId));
-    const entry = { data, at: Date.now() };
-    oddsMemory.set(fixtureId, entry);
-    await setValue('cache', `odds-${fixtureId}`, entry).catch(() => undefined);
-    return data;
+// ---------- cuotas, análisis y estadísticas (bajo demanda, persistidos por partido) ----------
+type Entry<T> = { data: T; at: number };
+export type Saved<T> = { data: T; at: number; expired: boolean };
+/** Caché por partido: memoria → IndexedDB → backend, con un solo pedido en curso por partido.
+ *  `accept`: si ya hay un registro, el nuevo solo lo reemplaza cuando devuelve true; si no, se conserva y se informa el error. */
+function fixtureCache<T>(lane: 'odds' | 'scan' | 'stats', expires: (e: Entry<T>, id: number) => number, fetch: (id: number) => Promise<T>, accept: (prev: T, next: T) => boolean = () => true) {
+  const mem = new Map<number, Entry<T>>();
+  const fresh = (e: Entry<T> | null | undefined, id: number): e is Entry<T> => !!e && Date.now() < expires(e, id);
+  const read = (id: number) => getValue<Entry<T> | null>('cache', `${lane}-${id}`, null).catch(() => null);
+  return {
+    has: (id: number) => fresh(mem.get(id), id),
+    peek: (id: number): T | null => { const e = mem.get(id); return fresh(e, id) ? e.data : null; },
+    async load(id: number): Promise<T> {
+      const m = mem.get(id);
+      if (fresh(m, id)) { trace(lane, 'cache'); return m.data; }
+      return dedupe(`${lane}:${id}`, async () => {
+        const stored = await read(id);
+        const prev = (stored ?? m ?? null) as Entry<T> | null;
+        if (fresh(stored, id)) { mem.set(id, stored); trace(lane, 'cache'); return stored.data; }
+        trace(lane, stored ? 'expired' : 'missing');
+        try {
+          const entry = { data: await queued(() => fetch(id)), at: Date.now() };
+          if (prev?.data && !accept(prev.data, entry.data)) throw new RealApiError('El cálculo nuevo llegó incompleto: se conserva el análisis guardado.', 'provider');
+          if (Date.now() < expires(entry, id)) {
+            mem.set(id, entry);
+            await setValue('cache', `${lane}-${id}`, entry).catch(() => undefined);
+          }
+          return entry.data;
+        } catch (error) { trace(lane, 'error'); throw error; }
+      });
+    },
+    /** Lo guardado de estos partidos aunque haya vencido. Nunca consulta al backend, ni borra, ni escribe. */
+    async saved(ids: number[]): Promise<Map<number, Saved<T>>> {
+      const out = new Map<number, Saved<T>>();
+      await Promise.all(ids.map(async id => {
+        const e = mem.get(id) ?? await read(id);
+        if (e?.data) out.set(id, { data: e.data, at: e.at, expired: !fresh(e, id) });
+      }));
+      return out;
+    },
+    /** Lo ya guardado y vigente de estos partidos, sin consultar al backend. */
+    async restore(ids: number[]): Promise<Map<number, T>> {
+      const out = new Map<number, T>();
+      await Promise.all(ids.map(async id => {
+        const m = mem.get(id);
+        const e = fresh(m, id) ? m : await read(id);
+        if (fresh(e, id)) { mem.set(id, e); out.set(id, e.data); }
+      }));
+      return out;
+    },
+  };
+}
+
+// El proveedor actualiza las cuotas prematch cada 3 horas; el backend informa cuándo vence cada una.
+const ODDS_TTL = 3 * 3600_000;
+const DAY = 24 * 3600_000;
+export const FINAL_TTL = 60 * DAY;
+/** 24 h; 60 días si se calculó con el partido ya empezado (sus muestras, anteriores al inicio, no cambian). */
+export function scannerExpiry(updatedAt: string, at: number, kickoff: number | undefined): number {
+  return at + (kickoff != null && Date.parse(updatedAt) >= kickoff ? FINAL_TTL : DAY);
+}
+/** El recálculo reemplaza al análisis guardado solo si es del mismo partido y trae los siete indicadores
+ *  con, al menos, la misma cantidad de datos. Las muestras son partidos ya jugados: no deberían achicarse. */
+export function isAnalysisComplete(prev: RealAnalysis, next: RealAnalysis): boolean {
+  if (next?.fixture_id !== prev.fixture_id || !Array.isArray(next.indicators) || next.data_status === 'unavailable') return false;
+  return prev.indicators.every(p => {
+    const n = next.indicators.find(x => x.key === p.key);
+    return !!n && n.sample_size >= p.sample_size && (p.percentage == null || n.percentage != null);
   });
 }
+const odds = fixtureCache<RealOdds>('odds', e => expiryOf(e.data.expires_at, e.at, ODDS_TTL), id => realApi.odds(id));
+const scans = fixtureCache<RealAnalysis>('scan', (e, id) => scannerExpiry(e.data.updated_at, e.at, kickoffs.get(id)), id => realApi.analysis(id), isAnalysisComplete);
+// Las estadísticas pendientes del proveedor no se guardan: se vuelven a pedir.
+const stats = fixtureCache<RealFixtureStats>('stats', e => (e.data.teams.some(t => t.availability_status === 'pending') ? 0 : e.at + DAY), id => realApi.stats(id));
+
+export const loadOdds = odds.load;
+export const cachedOdds = odds.peek;
+export const restoreOdds = odds.restore;
+/** Análisis del Escáner (7 criterios). */
+export const loadScanner = scans.load;
+export const cachedScanner = scans.peek;
+export const restoreScanners = scans.restore;
+/** Análisis guardados, también los de más de 24 h (con `expired`): se muestran con su fecha, sin consultar. */
+export const savedScanners = scans.saved;
+export const savedStats = stats.saved;
+export const loadStats = stats.load;
 
 /** Para la cola de jornada: ¿se puede servir sin consultar al backend? */
 export function isCachedLocally(lane: 'history' | 'scan' | 'odds', key: string): boolean {
-  if (lane === 'scan') return scannerMemory.has(Number(key));
-  if (lane === 'odds') { const m = oddsMemory.get(Number(key)); return !!m && Date.now() - m.at < ODDS_TTL; }
+  if (lane === 'scan') return scans.has(Number(key));
+  if (lane === 'odds') return odds.has(Number(key));
   const [l, s] = key.split(':');
   const h = memory.get(`hist:${l}:${s}`);
   return !!h && fresh(h);
 }
 
-export function cachedOdds(fixtureId: number): RealOdds | null {
-  return oddsMemory.get(fixtureId)?.data ?? null;
-}
-
-const statsMemory = new Map<number, RealFixtureStats>();
-export async function loadStats(fixtureId: number): Promise<RealFixtureStats> {
-  const mem = statsMemory.get(fixtureId);
-  if (mem) return mem;
-  return dedupe(`stats:${fixtureId}`, async () => {
-    const data = await queued(() => realApi.stats(fixtureId));
-    if (!data.teams.some(t => t.availability_status === 'pending')) statsMemory.set(fixtureId, data);
-    return data;
-  });
+/** Qué hay guardado de un plan de jornada (vigente o vencido). Solo lee: no consulta ni escribe. */
+export async function inspectPlan(plan: DayPlan): Promise<SavedState> {
+  const [scan, quote, hist] = await Promise.all([
+    scans.saved(plan.scans), odds.saved(plan.odds),
+    Promise.all(plan.histories.map(async h => [historyKey(h.leagueId, h.season), await savedHistory(h.leagueId, h.season)] as const)),
+  ]);
+  const state = <T,>(m: Map<number, Saved<T>>) => new Map([...m].map(([id, s]) => [id, s.expired]));
+  return { scans: state(scan), odds: state(quote), histories: new Map(hist.filter(([, h]) => h).map(([k, h]) => [k, !fresh(h as LeagueHistory)])) };
 }
 
 export { REAL_TIMEZONE };
 
 export function seasonOf(fx: StudioFixture): number | null {
   return fx.league_season ?? null;
-}
-
-// ---------- análisis del Escáner (7 criterios, bajo demanda) ----------
-// Resultados persistidos 24 h (igual que la caché del backend): sobreviven a recargas y cambios de fecha.
-const SCANNER_TTL = 24 * 3600_000;
-const scannerMemory = new Map<number, RealAnalysis>();
-async function storedScanner(fixtureId: number): Promise<RealAnalysis | null> {
-  const s = await getValue<{ data: RealAnalysis; at: number } | null>('cache', `scan-${fixtureId}`, null).catch(() => null);
-  return s && Date.now() - s.at < SCANNER_TTL ? s.data : null;
-}
-export async function loadScanner(fixtureId: number): Promise<RealAnalysis> {
-  const mem = scannerMemory.get(fixtureId);
-  if (mem) return mem;
-  return dedupe(`scan:${fixtureId}`, async () => {
-    const stored = await storedScanner(fixtureId);
-    if (stored) { scannerMemory.set(fixtureId, stored); return stored; }
-    const data = await queued(() => realApi.analysis(fixtureId));
-    scannerMemory.set(fixtureId, data);
-    await setValue('cache', `scan-${fixtureId}`, { data, at: Date.now() }).catch(() => undefined);
-    return data;
-  });
-}
-/** Recupera, sin consultar al backend, los análisis ya guardados de estos partidos. */
-export async function restoreScanners(ids: number[]): Promise<Map<number, RealAnalysis>> {
-  const out = new Map<number, RealAnalysis>();
-  await Promise.all(ids.map(async id => {
-    const a = scannerMemory.get(id) ?? await storedScanner(id);
-    if (a) { scannerMemory.set(id, a); out.set(id, a); }
-  }));
-  return out;
-}
-/** Igual para cuotas (vigencia 15 min). */
-export async function restoreOdds(ids: number[]): Promise<Map<number, RealOdds>> {
-  const out = new Map<number, RealOdds>();
-  await Promise.all(ids.map(async id => {
-    const mem = oddsMemory.get(id);
-    if (mem && Date.now() - mem.at < ODDS_TTL) { out.set(id, mem.data); return; }
-    const s = await getValue<{ data: RealOdds; at: number } | null>('cache', `odds-${id}`, null).catch(() => null);
-    if (s && Date.now() - s.at < ODDS_TTL) { oddsMemory.set(id, s); out.set(id, s.data); }
-  }));
-  return out;
-}
-export function cachedScanner(fixtureId: number): RealAnalysis | null {
-  return scannerMemory.get(fixtureId) ?? null;
 }

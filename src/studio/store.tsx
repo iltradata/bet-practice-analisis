@@ -1,14 +1,16 @@
 // Estado persistente del Studio (IndexedDB, solo en este navegador).
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { getValue, safeSetValue } from '../storage';
 import type { Bet, BetStatus } from '../domain';
 import { DEFAULT_MARKETS, DEFAULT_PROFILE, type BacktestSystem, type RealOddsProfile } from './engine';
 import type { StudioFixture } from './data';
 import { STANDARD_CRITERIA, type CriteriaSet, type SubSample } from './prematch';
 import { seedPresets } from './filters';
+import { PresetChanged, isPrivatePreset, keepPrivateOrigins, privateApi, resolvePrivate, splitPresets, type PrivateAnswer } from './privatePresets';
+import { addSelection, manualOrigin, mergeDuplicates, type FavOrigin } from './favorites';
 
 export type Range = { min: number | null; max: number | null };
-/** Perfil del usuario: reúne las muestras de cuota real, PPG, estadísticas y rachas, los criterios y sus favoritos. */
+/** Perfil del usuario: reúne las muestras de cuota justa, PPG, estadísticas y rachas, los criterios y sus favoritos. */
 export type UserProfile = {
   id: string;
   name: string;
@@ -51,8 +53,14 @@ export type CouponPreset = {
   atMax?: Record<string, 'none' | 'home' | 'away' | 'any'>;
   /** Conjunto de criterios que usa el preset (p. ej. los siete del Escáner). */
   criteriaId?: string;
-  /** Predeterminado (SNIPER, 7 CRITERIOS): se puede modificar y guardar, no borrar ni renombrar. */
+  /** Inicial (7 CRITERIOS, RACHA SIN GOL HT 2+): se puede modificar, guardar y renombrar; no borrar. */
   builtin?: boolean;
+  /** Papel fijo del preset (p. ej. «sniper-params» = PARÁMETROS SNIPER), independiente de su nombre. */
+  role?: 'sniper-params';
+  /** Copia de un preset privado (true) o preset propio de una sesión sin permiso (false). Ver privatePresets.ts. */
+  private?: boolean;
+  /** Universo de las rachas y de la muestra HT por equipo. Ausente = período del perfil. */
+  streakUniverse?: 'profile' | 'competition';
 };
 export type SortKey = 'time' | 'prob' | 'value' | 'league' | 'ppg_home' | 'ppg_away' | 'fair' | 'book' | 'crit_avg' | 'crit_min';
 export type FavTeam = { id: number; name: string; logo: string | null; leagueId: number | null; season: number | null; league: string | null };
@@ -80,6 +88,9 @@ export const DEFAULT_SETTINGS: StudioSettings = {
 
 type StudioData = {
   ready: boolean;
+  /** La sesión puede usar los presets privados (lo decide el backend) y ya se consultó. */
+  privateAllowed: boolean;
+  privateReady: boolean;
   settings: StudioSettings;
   profiles: RealOddsProfile[];
   presets: CouponPreset[];
@@ -98,6 +109,9 @@ type StudioApi = StudioData & {
   savePresets: (presets: CouponPreset[]) => void;
   saveSystems: (systems: BacktestSystem[]) => void;
   toggleFavFixture: (fx: StudioFixture) => void;
+  /** Guarda el partido con su estrategia; si ya era favorito, suma la estrategia. */
+  selectFavFixture: (fx: StudioFixture, origin: FavOrigin) => void;
+  updateFavFixtures: (change: (list: StudioFixture[]) => StudioFixture[]) => void;
   toggleFavTeam: (team: FavTeam) => void;
   addBet: (bet: Bet) => void;
   setBetStatus: (index: number, status: BetStatus) => void;
@@ -115,16 +129,54 @@ export function uid() {
 
 export function StudioProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<StudioData>({
-    ready: false, settings: DEFAULT_SETTINGS, profiles: [DEFAULT_PROFILE], presets: [], systems: [], favFixtures: [], favTeams: [], bets: [],
+    ready: false, privateAllowed: false, privateReady: false, settings: DEFAULT_SETTINGS, profiles: [DEFAULT_PROFILE], presets: [], systems: [], favFixtures: [], favTeams: [], bets: [],
   });
   const [toast, setToast] = useState<StudioApi['toast']>(null);
+  /** Presets privados que ya estaban en este navegador: se conservan guardados tal cual, sin mostrarse. */
+  const held = useRef<CouponPreset[]>([]);
+  /** Copia privada compartida: versión en pantalla y guardados en curso (se hacen de a uno). */
+  const shared = useRef({ allowed: false, version: 0, saving: 0, ids: new Set<string>(), queue: Promise.resolve() as Promise<unknown> });
 
   const notify = useCallback((message: string, kind: 'ok' | 'error' = 'ok') => {
     setToast({ message, kind });
     window.setTimeout(() => setToast(t => (t?.message === message ? null : t)), 3200);
   }, []);
 
+  const showPrivate = useCallback((server: PrivateAnswer, items = server.items) => {
+    const old = new Set([...shared.current.ids, ...items.map(p => p.id)]);
+    Object.assign(shared.current, { allowed: server.allowed, version: server.version, ids: new Set(items.map(p => p.id)) });
+    setData(d => ({ ...d, privateAllowed: server.allowed, privateReady: true, presets: [...d.presets.filter(p => !isPrivatePreset(p) && !old.has(p.id)), ...items] }));
+  }, []);
+  const savePrivate = useCallback((items: CouponPreset[]) => {
+    const s = shared.current;
+    s.saving += 1;
+    const job = s.queue.then(() => privateApi.save(items, s.version)).then(r => { s.version = r.version; s.ids = new Set(items.map(p => p.id)); return r; }).finally(() => { s.saving -= 1; });
+    s.queue = job.catch(() => undefined);
+    return job;
+  }, []);
+
+  // Lo que guarda el otro correo se ve al volver a la pestaña y, con la página a la vista, en menos de un minuto.
   useEffect(() => {
+    let last = Date.now();
+    const sync = async () => {
+      const s = shared.current;
+      if (!s.allowed || s.saving || document.hidden || Date.now() - last < 5000) return;
+      last = Date.now();
+      const version = s.version;
+      const server = await privateApi.load().catch(() => null);
+      if (!server || s.saving || s.version !== version || (server.allowed && server.version === version)) return;
+      showPrivate(server);
+      if (server.allowed) notify('Presets privados actualizados: se cambiaron desde otra sesión');
+    };
+    const run = () => void sync();
+    const timer = window.setInterval(run, 45_000);
+    window.addEventListener('focus', run);
+    document.addEventListener('visibilitychange', run);
+    return () => { window.clearInterval(timer); window.removeEventListener('focus', run); document.removeEventListener('visibilitychange', run); };
+  }, [showPrivate, notify]);
+
+  useEffect(() => {
+    let alive = true;
     void (async () => {
       // eslint-disable-next-line prefer-const
       let [settings, profiles, presets, systems, favFixtures, favTeams, bets] = await Promise.all([
@@ -137,17 +189,36 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         getValue<Bet[]>('myMatches', 'bets', []),
       ]);
       // Presets predeterminados: se agregan solo si faltan; nunca se sobrescriben los guardados.
-      const seeded = seedPresets(presets);
-      if (seeded.changed) void safeSetValue('presets', 'studio', seeded.presets);
+      const split = splitPresets(presets);
+      held.current = split.held;
+      const seeded = seedPresets(split.open);
+      if (seeded.changed) void safeSetValue('presets', 'studio', [...seeded.presets, ...split.held]);
       presets = seeded.presets;
+      if (!alive) return;
       setData({
-        ready: true,
+        ready: true, privateAllowed: false, privateReady: false,
         settings: { ...DEFAULT_SETTINGS, ...settings },
         profiles: profiles.length ? profiles : [DEFAULT_PROFILE],
-        presets, systems, favFixtures, favTeams, bets,
+        presets, systems, favFixtures: mergeDuplicates(favFixtures), favTeams, bets,
       });
+      // Presets privados: solo llegan si el backend reconoce el correo verificado de la sesión.
+      for (const wait of [0, 3000, 10_000]) {
+        if (wait) await new Promise(done => window.setTimeout(done, wait));
+        if (!alive) return;
+        try {
+          const server = await privateApi.load();
+          const { items, upload } = resolvePrivate(server, held.current);
+          if (!alive) return;
+          showPrivate(server, items);
+          if (upload) await savePrivate(items).catch(() => undefined); // si falla, se reintenta al volver a abrir
+          return;
+        } catch {
+          if (alive) setData(d => ({ ...d, privateReady: true }));
+        }
+      }
     })();
-  }, []);
+    return () => { alive = false; };
+  }, [showPrivate, savePrivate]);
 
   const persist = useCallback(async (store: Parameters<typeof safeSetValue>[0], key: string, value: unknown) => {
     const r = await safeSetValue(store, key, value);
@@ -168,14 +239,39 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         return { ...d, settings };
       }),
       saveProfiles: profiles => setData(d => { void persist('settings', 'rqProfiles', profiles); return { ...d, profiles }; }),
-      savePresets: presets => setData(d => { void persist('presets', 'studio', presets); return { ...d, presets }; }),
+      savePresets: list => {
+        if (!data.privateAllowed) {
+          // Un preset propio que se llame o filtre igual que uno privado sigue siendo del usuario.
+          const clash = new Set(splitPresets([...list, ...held.current]).held);
+          const presets = list.map(p => (clash.has(p) ? { ...p, private: false } : p));
+          void persist('presets', 'studio', [...presets, ...held.current]);
+          setData(d => ({ ...d, presets }));
+          return;
+        }
+        const before = data.presets;
+        const now = splitPresets(list);
+        const was = splitPresets(before);
+        if (JSON.stringify(now.open) !== JSON.stringify(was.open)) void persist('presets', 'studio', [...now.open, ...held.current]);
+        setData(d => ({ ...d, presets: list }));
+        if (JSON.stringify(now.held) !== JSON.stringify(was.held)) {
+          savePrivate(now.held).catch(async e => {
+            const server = await privateApi.load().catch(() => null);
+            if (server) showPrivate(server);
+            else setData(d => ({ ...d, presets: [...splitPresets(d.presets).open, ...was.held] }));
+            notify(e instanceof PresetChanged ? 'Otra sesión cambió los presets privados antes: se cargó esa versión y tu cambio no se guardó.'
+              : 'No se pudo guardar el preset en el servidor: no se cambió.', 'error');
+          });
+        }
+      },
       saveSystems: systems => setData(d => { void persist('presets', 'systems', systems); return { ...d, systems }; }),
       toggleFavFixture: fx => setData(d => {
         const exists = d.favFixtures.some(f => f.id === fx.id);
-        const favFixtures = exists ? d.favFixtures.filter(f => f.id !== fx.id) : [...d.favFixtures, fx];
+        const favFixtures = exists ? d.favFixtures.filter(f => f.id !== fx.id) : addSelection(d.favFixtures, fx, manualOrigin(fx));
         void persist('favorites', 'realFixtures', favFixtures);
         return { ...d, favFixtures };
       }),
+      selectFavFixture: (fx, origin) => setData(d => { const favFixtures = addSelection(d.favFixtures, fx, origin); void persist('favorites', 'realFixtures', favFixtures); return { ...d, favFixtures }; }),
+      updateFavFixtures: change => setData(d => { const favFixtures = change(d.favFixtures); void persist('favorites', 'realFixtures', favFixtures); return { ...d, favFixtures }; }),
       toggleFavTeam: team => setData(d => {
         const exists = d.favTeams.some(t => t.id === team.id);
         const favTeams = exists ? d.favTeams.filter(t => t.id !== team.id) : [...d.favTeams, team];
@@ -191,9 +287,21 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       removeBet: index => setData(d => { const bets = d.bets.filter((_, i) => i !== index); void persist('myMatches', 'bets', bets); return { ...d, bets }; }),
       replaceAll: async patch => {
         const writes: Promise<void>[] = [];
+        if (patch.favFixtures) patch = { ...patch, favFixtures: keepPrivateOrigins(patch.favFixtures, data.favFixtures) };
+        if (patch.presets) {
+          const file = splitPresets(patch.presets);
+          const current = splitPresets(data.presets).held;
+          if (!held.current.length) held.current = file.held;
+          const open = seedPresets(file.open).presets;
+          let mine = data.privateAllowed ? current : [];
+          if (data.privateAllowed && file.held.some(p => p.role === 'sniper-params')) {
+            try { mine = (await savePrivate(file.held)).items; } catch { notify('No se pudo restaurar el preset privado: se conserva el actual.', 'error'); }
+          }
+          writes.push(persist('presets', 'studio', [...open, ...held.current]));
+          patch = { ...patch, presets: [...open, ...mine] };
+        }
         if (patch.settings) writes.push(persist('settings', 'studio', patch.settings));
         if (patch.profiles) writes.push(persist('settings', 'rqProfiles', patch.profiles));
-        if (patch.presets) writes.push(persist('presets', 'studio', patch.presets));
         if (patch.systems) writes.push(persist('presets', 'systems', patch.systems));
         if (patch.favFixtures) writes.push(persist('favorites', 'realFixtures', patch.favFixtures));
         if (patch.favTeams) writes.push(persist('favorites', 'teams', patch.favTeams));
@@ -202,7 +310,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         setData(d => ({ ...d, ...patch, settings: patch.settings ? { ...DEFAULT_SETTINGS, ...patch.settings } : d.settings }));
       },
     };
-  }, [data, toast, notify, persist]);
+  }, [data, toast, notify, persist, showPrivate, savePrivate]);
 
   return <Ctx.Provider value={api}>{children}</Ctx.Provider>;
 }

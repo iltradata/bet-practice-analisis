@@ -1,8 +1,8 @@
 import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
-import { LogOut, Settings } from 'lucide-react';
+import { LogOut } from 'lucide-react';
 import type { AccessContext } from '../access/AccessGate';
 import { StudioProvider, useStudio } from './store';
-import { go, Loading, useRoute } from './ui';
+import { Loading, useRoute } from './ui';
 import { realApi } from '../realApi';
 import { USAGE_EVENT, parseUsage, usageLevel, usageText, type ApiUsage } from './usage';
 import { PrePartido } from './pages/PrePartido';
@@ -19,31 +19,34 @@ const MyBets = lazy(() => import('./pages/MyBets').then(m => ({ default: m.MyBet
 const Profile = lazy(() => import('./pages/Profile').then(m => ({ default: m.Profile })));
 const Trends = lazy(() => import('./pages/Trends').then(m => ({ default: m.Trends })));
 const SettingsPage = lazy(() => import('./pages/Settings').then(m => ({ default: m.SettingsPage })));
-const AccessAdmin = lazy(() => import('../access/AccessAdmin').then(m => ({ default: m.AccessAdmin })));
+const BetPracticeAdmin = lazy(() => import('../access/BetPracticeAdmin').then(m => ({ default: m.BetPracticeAdmin })));
 
 /** Pestañas principales: plataforma especializada en Más de 0,5 goles al primer tiempo. */
 export const NAV = [
   { id: 'prepartido', label: '1 GOL PRIMER TIEMPO', icon: '' },
-  { id: 'tendencias', label: 'TENDENCIAS', icon: '' },
-  { id: 'favoritos', label: 'Favoritos', icon: '⭐' },
-  { id: 'backtesting', label: 'Backtesting', icon: '' },
-  { id: 'perfil', label: 'Perfil', icon: '' },
+  { id: 'tendencias', label: 'TENDENCIAS DE LOS EQUIPOS', icon: '' },
+  { id: 'favoritos', label: 'FAVORITOS', icon: '' },
+  { id: 'configuracion', label: 'AJUSTES', icon: '' },
+  { id: 'perfil', label: 'PERFIL', icon: '' },
 ] as const;
 // Fuera de la navegación pero conservadas (sus datos —apuestas, favoritos, registros— no se borran): siguen abriendo por enlace.
 // «favoritos-vip»: fuera de la navegación; sus datos (marca ♛) se conservan y la ruta sigue abriendo.
-const OTHER_PAGES = ['favoritos-vip', 'configuracion', 'cuota-real', 'accesos', 'en-vivo', 'mis-partidos', 'explorar', 'dashboard'];
+const OTHER_PAGES = ['backtesting', 'favoritos-vip', 'configuracion', 'cuota-real', 'accesos', 'en-vivo', 'mis-partidos', 'explorar', 'dashboard'];
 
 function Shell({ access, apiBase }: { access: AccessContext; apiBase: string }) {
   const route = useRoute();
-  const { toast, ready, user } = useStudio();
+  const { toast, ready } = useStudio();
   const known = NAV.some(n => n.id === route.page) || OTHER_PAGES.includes(route.page);
   const page = known ? route.page : 'prepartido';
   useEffect(() => { document.title = `${NAV.find(n => n.id === page)?.label ?? 'Ajustes'} · BET PRACTICE ANÁLISIS`; }, [page]);
 
+  // Usar BET PRACTICE no alcanza para administrar: lo decide el backend. Con la sesión administrativa vencida se pide la credencial.
+  const canManage = access.me.is_admin || access.me.can_manage === true;
+
   return (
     <div className="studio">
       <header className="bp-top">
-        <a className="bp-brand" href="#/prepartido" aria-label="BET PRACTICE ANÁLISIS"><i aria-hidden="true">⚽</i>BET PRACTICE ANÁLISIS</a>
+        <a className="bp-brand" href="#/prepartido" aria-label="BET PRACTICE ANÁLISIS"><span className="b1">BET PRACTICE</span> <span className="b2">ANÁLISIS</span></a>
         <nav className="bp-nav" aria-label="Secciones">
           {NAV.map(n => (
             <a key={n.id} href={`#/${n.id}`} className={`bp-pill ${page === n.id ? 'on' : ''}`} aria-current={page === n.id ? 'page' : undefined}>
@@ -51,13 +54,10 @@ function Shell({ access, apiBase }: { access: AccessContext; apiBase: string }) 
               {n.label}
             </a>
           ))}
-          {access.me.is_admin && <a href="#/accesos" className={`bp-pill ${page === 'accesos' ? 'on' : ''}`}>Accesos</a>}
+          {(canManage || access.me.owner) && <a href={canManage ? '#/accesos' : '#/propietario'} className={`bp-pill ${page === 'accesos' ? 'on' : ''}`} aria-current={page === 'accesos' ? 'page' : undefined}>ACCESOS</a>}
         </nav>
         <div className="bp-top-right">
-          <span className="who">Perfil activo: <b>{user.name}</b></span>
-          <span className="bp-badge">Datos reales (API-Football)</span>
           <ApiUsageBadge />
-          <button type="button" className="bp-linkbtn" onClick={() => go('configuracion')}><Settings size={13} /> Ajustes</button>
           {!access.me.dev_bypass && (
             <button type="button" className="bp-linkbtn" onClick={() => void access.logout()} title="Cerrar sesión" aria-label="Cerrar sesión"><LogOut size={14} /></button>
           )}
@@ -79,7 +79,7 @@ function Shell({ access, apiBase }: { access: AccessContext; apiBase: string }) 
             {page === 'mis-partidos' && <div className="bp-page"><MyBets /></div>}
             {page === 'perfil' && <Profile />}
             {page === 'configuracion' && <div className="bp-page"><SettingsPage /></div>}
-            {page === 'accesos' && access.me.is_admin && <div className="bp-page st-admin-wrap"><AccessAdmin apiBase={apiBase} /></div>}
+            {page === 'accesos' && canManage && <div className="bp-page st-admin-wrap"><BetPracticeAdmin apiBase={apiBase} /></div>}
           </Suspense></PageBoundary>
         )}
       </main>

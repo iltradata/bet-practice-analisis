@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildTeamIndex, type HistMatch } from './engine';
 import {
-  ALL_FILTER_KEYS, EMPTY_FILTERS, SEVEN_CRITERIA_ID, SEVEN_ID, SNIPER_ID, SORT_OPTIONS, blankPreset, builtinPresets, effectiveFilters,
+  ALL_FILTER_KEYS, EMPTY_FILTERS, SEVEN_CRITERIA_ID, SEVEN_ID, RACHA_HT00_ID, SORT_OPTIONS, blankPreset, builtinPresets, effectiveFilters,
   normalizeSort, passes, sameState, seedPresets, sortRows, stateOf, withState, type FilterRow, type FilterState,
 } from './filters';
 import { SEVEN_CRITERIA, STAT_BY_ID, STREAK_BY_ID, statFor, streakOf } from './prematch';
@@ -25,10 +25,9 @@ const row = (p: Partial<FilterRow> = {}): FilterRow => ({
 const f = (p: Partial<FilterState>): FilterState => ({ ...EMPTY_FILTERS, active: ALL_FILTER_KEYS, ...p });
 
 describe('presets predeterminados', () => {
-  it('SNIPER activa todo el catálogo con los rangos vacíos; 7 CRITERIOS solo criterios y el perfil de siete', () => {
-    const [sniper, seven] = builtinPresets();
-    expect(sniper.name).toBe('SNIPER');
-    expect(stateOf(sniper).active).toEqual(ALL_FILTER_KEYS);
+  it('catálogo completo de filtros; 7 CRITERIOS solo criterios y el perfil de siete; ningún preset privado de fábrica', () => {
+    const [seven] = builtinPresets();
+    expect(builtinPresets().map(p => p.id)).toEqual([SEVEN_ID, RACHA_HT00_ID]);
     expect(ALL_FILTER_KEYS).toEqual(expect.arrayContaining([
       'm:ht_over05:fair', 'm:ht_over05:book', 'm:ht_over05:value',
       's:goals_total:avg', 's:goals_total:home', 's:goals_total:away', 's:goals_total:n',
@@ -38,8 +37,6 @@ describe('presets predeterminados', () => {
       'c:all', 'c:avg', 'c:min',
     ]));
     expect(ALL_FILTER_KEYS.some(k => k.startsWith('v:'))).toBe(false); // sin «Varios» redundantes
-    expect(sniper.ranges).toEqual({});
-    expect(effectiveFilters(stateOf(sniper))).toEqual([]); // vacíos: no filtran
     expect(seven.name).toBe('7 CRITERIOS');
     expect(seven.criteriaId).toBe(SEVEN_CRITERIA_ID);
     expect(stateOf(seven).active).toEqual(['c:all', 'c:avg', 'c:min']);
@@ -49,8 +46,8 @@ describe('presets predeterminados', () => {
   it('se agregan si faltan y nunca sobrescriben los guardados', () => {
     const first = seedPresets([]);
     expect(first.changed).toBe(true);
-    expect(first.presets.map(p => p.id)).toEqual([SNIPER_ID, SEVEN_ID]);
-    const edited = first.presets.map(p => (p.id === SNIPER_ID ? { ...p, ranges: { 'm:ht_over05:fair': { min: 1.2, max: null } } } : p));
+    expect(first.presets.map(p => p.id)).toEqual([SEVEN_ID, RACHA_HT00_ID]); // los privados no se crean solos
+    const edited = first.presets.map(p => (p.id === RACHA_HT00_ID ? { ...p, ranges: { 'm:ht_over05:fair': { min: 1.2, max: null } } } : p));
     const again = seedPresets(edited);
     expect(again.changed).toBe(false);
     expect(again.presets).toBe(edited);
@@ -58,15 +55,15 @@ describe('presets predeterminados', () => {
   it('guardar cambios actualiza el mismo preset (no duplica) y no toca el otro; los rangos vacíos se conservan vacíos', () => {
     const list = builtinPresets();
     const st = f({ ranges: { 'm:ht_over05:book': { min: 1.3, max: 1.6 }, 's:goals_ht:avg': { min: null, max: null } } });
-    const saved = list.map(p => (p.id === SNIPER_ID ? withState(p, st, { sort: 'book', book: 'best', hideNoOdds: false }) : p));
+    const saved = list.map(p => (p.id === RACHA_HT00_ID ? withState(p, st, { sort: 'book', book: 'best', hideNoOdds: false }) : p));
     expect(saved).toHaveLength(2);
-    const sniper = saved.find(p => p.id === SNIPER_ID)!;
-    expect(sniper.ranges).toEqual({ 'm:ht_over05:book': { min: 1.3, max: 1.6 } });
-    expect(sniper.sort).toBe('book');
-    expect(saved.find(p => p.id === SEVEN_ID)).toEqual(list[1]);
-    expect(sameState(stateOf(sniper), st)).toBe(true);
+    const changed = saved.find(p => p.id === RACHA_HT00_ID)!;
+    expect(changed.ranges).toEqual({ 'm:ht_over05:book': { min: 1.3, max: 1.6 } });
+    expect(changed.sort).toBe('book');
+    expect(saved.find(p => p.id === SEVEN_ID)).toEqual(list[0]);
+    expect(sameState(stateOf(changed), st)).toBe(true);
     // sobrevive a JSON (IndexedDB)
-    expect(stateOf(JSON.parse(JSON.stringify(sniper)))).toEqual(stateOf(sniper));
+    expect(stateOf(JSON.parse(JSON.stringify(changed)))).toEqual(stateOf(changed));
   });
   it('preset nuevo vacío y presets anteriores al catálogo', () => {
     expect(stateOf(blankPreset('x', 'Mío')).active).toEqual([]);
@@ -131,7 +128,7 @@ describe('ordenar', () => {
 });
 
 describe('estadísticas y rachas', () => {
-  it('AVG combinado = todos los registros válidos / total de observaciones; HT faltante no es 0-0', () => {
+  it('AVG combinado = (AVG local + AVG visitante) / 2; HT faltante no es 0-0', () => {
     const ms = [
       hm('2026-01-01T12:00:00Z', 1, 9, [3, 1], [1, 0]),
       hm('2026-01-08T12:00:00Z', 9, 1, [1, 1], null),
@@ -143,10 +140,10 @@ describe('estadísticas y rachas', () => {
     const sub = { sample: 'current' as const, homeAs: 'both' as const, awayAs: 'both' as const };
     const tot = statFor(idx, 1, 2, Date.parse('2026-02-01'), 2026, sub, STAT_BY_ID.get('goals_total')!);
     expect([tot.nHome, tot.nAway]).toEqual([2, 3]);
-    expect(tot.avg).toBeCloseTo((4 + 2 + 0 + 2 + 1) / 5); // 1.8, no (3 + 1)/2 = 2
+    expect(tot.avg).toBeCloseTo((3 + 1) / 2); // media de las dos medias (no 9/5 = 1,8 combinado)
     const ht = statFor(idx, 1, 2, Date.parse('2026-02-01'), 2026, sub, STAT_BY_ID.get('goals_ht')!);
     expect([ht.nHome, ht.nAway]).toEqual([1, 3]); // el HT faltante se excluye
-    expect(ht.avg).toBeCloseTo((1 + 0 + 1 + 0) / 4);
+    expect(ht.avg).toBeCloseTo((1 + 1 / 3) / 2);
   });
   it('HT 0-0 falla Over 0,5 y acierta Under 0,5; HT no disponible no corta la secuencia', () => {
     const ms = [

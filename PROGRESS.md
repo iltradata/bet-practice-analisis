@@ -112,7 +112,7 @@ Limitaciones del proveedor: sin cuotas históricas (backtesting con cuota fija d
 - Favoritos VIP: marca ♛ en cada partido (`pick.vip`), misma base de favoritos; quitar la marca no borra el favorito; el refresco de resultados trabaja siempre sobre la base completa.
 - Tema negro (#050505 / paneles #0d0d0d, texto blanco, secundario gris claro); tamaños de letra de las hojas ×0,94 (base 14 → 13 px).
 - `src/studio/filters.ts`: catálogo único (Mercado: cuota real, casa, valor %; Goles totales y Goles 1T: AVG, local, visitante, n; HT Over/Under 0,5: racha local, visitante, cualquiera, «llega a su racha máxima» sin filtro/local/visitante/cualquiera; Criterios: todos activos, promedio %, mínimo %). Sin «Varios» (PPG y muestra eran redundantes; el PPG interno se conserva).
-- Presets predeterminados SNIPER (todo el catálogo activo, rangos vacíos) y 7 CRITERIOS (perfil de siete criterios equiponderados, solo controles de criterios, sin límites). Se agregan si faltan y nunca sobrescriben lo guardado. Gestión: cargar, guardar cambios (mismo id), guardar como nuevo, crear vacío, renombrar y eliminar (personalizados), duplicar; último preset recordado; también en Perfil → Presets.
+- Preset predeterminado 7 CRITERIOS (perfil de siete criterios equiponderados, solo controles de criterios, sin límites). Se agregan si faltan y nunca sobrescriben lo guardado. Gestión: cargar, guardar cambios (mismo id), guardar como nuevo, crear vacío, renombrar y eliminar (personalizados), duplicar; último preset recordado; también en Perfil → Presets.
 - AVG combinado de estadísticas = suma de todos los registros válidos de ambos equipos / total de observaciones (antes media de las dos medias). HT faltante excluido, nunca 0-0.
 - Orden: Por hora · Cuota de la casa (mayor primero) · Cuota real (mayor primero) · Criterios promedio (mayor primero); sin dato al final; empates por horario.
 - TENDENCIAS: General = universo del Escáner (indicador «últimos 20» de cada lado, reutilizado de la caché, sin amistosos) → últimos 10; Misma competición = índice de la competición exacta (liga actual+anterior, copa actual+4). Indicadores: goles totales/a favor/en contra/1T, Over 0,5 HT, Over 1,5 y 2,5 FT, ambos marcan, sin gol HT y forma G/E/P con aciertos/n. Remates, córners y tarjetas: NO DISPONIBLE (el backend no consulta estadísticas por partido; no se inventan).
@@ -127,3 +127,127 @@ Limitaciones del proveedor: sin cuotas históricas (backtesting con cuota fija d
 - **Por jugar:** `isUpcoming(status, kickoff, now)` = NS/TBD y hora de inicio futura.
 - **Contador:** backend `GET /api/v1/betpractice/usage` (sesión Bet Practice + 20/min por cliente) → `{used, limit, remaining, source, period, reset_timezone, provider_updated_at}` desde `APIQuotaManager.admin_snapshot()` sin modificarlo; frontend `usage.ts` + insignia.
 - **Pruebas:** `filters.apply.test.ts` (casos 1-10, Por jugar, contador) → 120 frontend; backend `test_betpractice_usage.py` → 233.
+
+## Auditoría de filtros vs referencia (12/12/2026)
+
+- **Diferencias de motor corregidas:** AVG Ambos pasa a (AVG L + AVG V)/2 (antes muestra combinada: Dresden 3,18/1,53 → ahora 3,27/1,50 como la referencia); el filtro compara el valor mostrado (1,4955 se muestra 1,50 y cumple ≥ 1,5, como en la referencia); nuevo filtro «Muestra de la cuota real (n)».
+- **Interfaz:** Backtesting fuera de la navegación (ruta y datos conservados); panel «Casa de apuestas» reemplazado por selector compacto sobre la tabla.
+- **Pruebas:** `filters.audit.test.ts` (10) → 130 frontend.
+
+## Refinamiento visual de 1 GOL PRIMER TIEMPO (2026-12-15)
+
+- «Cuota real» → **«Cuota justa»** en toda la interfaz (nombres internos, rutas y contratos sin cambios). Celda: `CJ 1.19 · 84% · n 62` = cuota justa, **Prob. estimada** (= 1 / cuota justa, sin redondeo interno; ayuda: «probabilidad histórica estimada a partir de la muestra; no garantiza el resultado») y **Muestra (n)** del mismo cálculo. Filtro «Muestra de la cuota justa (n)».
+- Recuadro **MISMA COMP.** con nombre corto de catálogo (`competitionShort`: por id oficial verificado o nombre exacto del proveedor; sin entrada → nombre completo, nunca recortado por palabras); al pasar el cursor, nombre oficial e ID; al hacer clic, competición, ID, temporadas, partidos únicos, aciertos, % y los siete tramos. Cálculo de Solo competición sin cambios.
+- Franja superior: selector compacto (Mejor cuota / Betano / Rushbet / BetPlay / 1xBet), «Solo con cuota» y «MÁS DE 0,5 HT · CASAS: BETANO, RUSHBET, BETPLAY Y 1XBET». Explicación metodológica solo en «¿Qué partidos usa?». Panel lateral «Mercado» retirado (motor multi-mercado intacto). Nav: TENDENCIAS DE LOS EQUIPOS.
+- **Futuro Más de 2,5 goles (no implementado):** se agregará como pestaña propia con su `MarketDef` (FT, no HT), su propia cuota justa/prob./muestra, filtros (`m:over25:*`) y presets separados; el motor (`estimate`, `MarketDef`, `bookmakers`) ya es por mercado y no comparte fórmulas HT con FT.
+- Pruebas: 132 (nuevas `presentation.test.ts`; etiquetas del Escáner actualizadas a «MISMA COMP. · …»).
+
+## Identidad visual negro/naranja y ajustes funcionales (2026-12-14)
+
+- Referencia estética inspeccionada en solo lectura: **alphametri.co** (sesión del propietario; sin ejecutar Estudios ni consumir tokens). Observado: fondo #0A0A0A, naranja activo #E06A00 / destacados #FE921F, tinte de fila naranja al 10 %, bordes blancos al 5–10 %, esquinas 0–4 px, botones de 30 px, sans para texto y monoespaciada para cifras. Implementación propia: Inter + JetBrains Mono (Google Fonts), números tabulares, paleta #050505 / #0C0C0C / #111111 / #292929 / texto #D6D6D6 / secundario #929292 / naranja #F59E0B y #D97706.
+- **Colores estadísticos protegidos sin cambios**: `.bp-stat b.rk1–rk4`, `.bp-ppg`, rachas, % ESCÁNER / MISMA COMP. y `--good/--warn/--bad`. El recuadro ESCÁNER conserva su azul de origen.
+- Navegación: 1 GOL PRIMER TIEMPO · TENDENCIAS DE LOS EQUIPOS · FAVORITOS · AJUSTES · PERFIL (Ajustes pasa a la barra; rutas retiradas siguen abriendo por enlace, sin borrar datos).
+- Celda Más de 0,5 HT: «Cuota justa 1.19» / «Prob. estimada 84% (62)» / mejor cuota con el nombre de la casa y el valor %. Sin la letra n en las muestras (también en filtros y Tendencias).
+- Franja superior eliminada (selector de casa, «Solo con cuota», texto de mercado): la mejor cuota entre Betano, Rushbet, BetPlay y 1xBet es automática. Los presets antiguos conservan sus campos `book`/`hideNoOdds`, que ya no tienen efecto.
+- Tendencias: remates, córners y tarjetas siguen como NO DISPONIBLE (el backend no consulta estadísticas por partido; no se inventan).
+- Pruebas: 134; verificación visual en 1366×800 y 375×812.
+
+## Paleta naranja intensa, tres presets y RACHA SIN GOL HT 2+ (2026-12-14)
+
+- Paleta: naranja #FF6A00 (hover #E85D04, texto blanco sobre naranja); sin ámbar/dorado decorativo (estrellas, avisos, chip de mercado, MISMA COMP.). Marca sin balón: «BET PRACTICE» gris claro + «ANÁLISIS» naranja. Colores estadísticos sin cambios.
+- Celda: «Sin cuota disponible» cuando ninguna de las cuatro casas publica Más de 0,5 HT.
+- Presets: el selector muestra **7 CRITERIOS**, **PARÁMETROS SNIPER** y **RACHA SIN GOL HT 2+** (después, los personales). El antiguo «SNIPER · predeterminado» queda guardado como respaldo y oculto. Migración: un PARAMETROS SNIPER propio se marca con `role: 'sniper-params'` y solo se normaliza el nombre (valores intactos); si no existe, se crea con los valores guardados del SNIPER retirado. Los iniciales se pueden renombrar, no eliminar. Duplicar / Guardar como nuevo crean personales.
+- **RACHA SIN GOL HT 2+**: activa solo HT Under 0,5 «Cualquiera de los dos» ≥ 2, «Llega a su racha máxima» = Cualquiera y el nuevo filtro **Muestra HT válida por equipo** ≥ 30; universo de rachas = misma competición.
+  - Universo «Misma competición» (`streakInCompetition`): índice de la competición exacta (league.id), liga = temporada actual + anterior, copa = actual + 4; solo FT/AET/PEN anteriores al partido; HT ausente no cuenta ni corta; 0-0 HT cuenta para Under.
+  - «Cualquiera» + racha máxima «Cualquiera»: el MISMO equipo debe cumplir la racha actual y estar en su máximo.
+  - La muestra de 30 es por equipo (no la suma); la columna HT Under muestra «HT válidos (L · V)» o «Muestra insuficiente (L · V)».
+  - Selector «Rachas y muestra HT por equipo» (Período del perfil / Misma competición), guardado con el preset (`streakUniverse`).
+- Verificado en local, 12/12, Bundesliga + 2. Bundesliga: 48 HT válidos por equipo (2 × 34 − jornadas restantes); Paderborn y Cottbus (ascendidos) 14 → muestra insuficiente; Dresden llega a su máximo (2) pero Cottbus no alcanza 30 → 0 de 9 cumplen. Preset y universo persisten tras recargar.
+- Pruebas: 142 (nuevas en `racha.test.ts`).
+
+## Muestras agrupadas y jerarquía de color (2026-12-14)
+
+- Celda Más de 0,5 HT: Cuota justa · Prob. estimada · «Muestra cuota justa (72)» · «HT válidos L (31) · V (42)» (o «Muestra insuficiente» en rojo si no llega al mínimo del preset) · mejor cuota. El indicador ya no está debajo de la columna de rachas.
+- Auditoría de muestras (sin cambiar cálculos): la muestra de la cuota justa (método pooled) son los partidos ÚNICOS con HT válido de la muestra del local ∪ la del visitante; los HT válidos L/V se cuentan por equipo. Un enfrentamiento entre ambos dentro del período aparece en las dos muestras y la cuota justa lo cuenta una vez: 72 = 31 + 42 − 1. Verificado con datos reales: 48 + 48 − 2 = 94; Dresden–Cottbus 48 + 14 = 62. Con el universo «misma competición» (RACHA SIN GOL HT 2+) los HT válidos usan otro período. Los tooltips muestran el desglose exacto y el universo.
+- Color: ANALIZAR es la única acción con relleno naranja (#FF6A00, texto blanco). Navegación activa: fondo negro, texto gris claro, borde discreto. Todos y Filtros: fondo negro, texto naranja, borde gris. Marca en blanco grisáceo. Encabezados, cuota justa, enlaces, ayuda y selecciones pasan a grises. Colores estadísticos sin cambios.
+
+## Frecuencia HT por equipo en las tarjetas y celda compacta (2026-12-14)
+
+- PPG retirado de las tarjetas. Origen confirmado: `ppg(teamSample(índice de la competición, equipo, 'current'))` = puntos por partido en la temporada actual de esa competición (el cálculo se conserva para el orden por PPG).
+- Nuevo indicador por equipo: **HT Over 0,5 · últimos 10 válidos de la misma competición** (`htOverLastN`): índice por league.id, liga = actual + anterior, copa = criterio de la competición, solo FT/AET/PEN anteriores al partido con HT; 0-0 = fallo; si hay menos de 10, la cantidad real; sin datos → «No disponible». Formato «8/10 · 80%» con los colores de % ya existentes (sin umbrales nuevos). Verificado con datos reales del 12/12 (Bundesliga y 2. Bundesliga).
+- Celda: «Cuota justa 1.19» · «Prob. estimada 84% (62)» · «HT válidos L (48) · V (14)». El paréntesis es solo la muestra de la cuota justa. Tooltips breves con el desglose (L + V − partidos entre ambos) e indicación de si los HT válidos comparten el período de la cuota justa.
+- Auditoría 76 vs 41 + 38: la muestra de la cuota justa cuenta partidos únicos; un enfrentamiento entre ambos equipos está en las dos muestras individuales y se cuenta una vez (79 − 3 = 76). Sin error de origen.
+- Logo: «BET PRACTICE» gris claro + «ANÁLISIS» #FF6A00.
+- Pruebas: 144.
+
+## Frecuencia sin porcentaje, tabla a todo el ancho y presets compactos (2026-12-15)
+
+- Tarjetas: HT Over 0,5 por equipo solo como «8/10» (aciertos / partidos válidos, últimos 10 de la misma competición), con los mismos colores. Tooltip: definición, temporadas, exclusiones, diferencia con % ESCÁNER, % MISMA COMP. y Prob. estimada, y «Muestra utilizada: n/10 partidos válidos» con el tamaño real.
+- Eliminado el aviso «Pulsá ANALIZAR…» y su espacio (ANALIZAR y «¿Qué partidos usa?» se conservan).
+- Tabla: columnas con `minmax(..fr)`: ocupan todo el ancho disponible (1600 px: borde derecho a 4 px del contenedor) con encabezados y datos alineados; panel lateral de 260 px para que a 1366 px no haya desplazamiento horizontal.
+- Celda de cuota: «Cuota justa» · «Prob. estimada 84% (62)» · «HT válidos L (48) · V (14)» (sin cambios de cálculo).
+- Panel de presets: selector + Guardar cambios / Duplicar; «Administrar preset» desplegable (nombre, Guardar como nuevo, Renombrar, Crear vacío, Eliminar); grupo de filtros con «＋ Filtros · N activos», Aplicar y Quitar.
+- Pruebas: 148 (casos 10/10, 8/10 con 0-0, muestra parcial y sin HT válido).
+
+## Escritorio compacto (media pantalla) y orden por criterios (2026-12-15)
+
+- Referencia Tano (solo lectura, Chrome): su pestaña estaba al 67 % de zoom (devicePixelRatio 0,667): media pantalla de 1920 = 1440 px CSS; columnas ≈ 330/180/108/108/140/140/150. En 960 px CSS reales no le entrarían; nuestra app debe entrar en 960 px reales al 100 %.
+- Tabla: el `minWidth` fijo de 1066 px se reemplazó por anchos mínimos en variables CSS (`--card-w`, `--w-mk`, `--w-g`, `--w-s`, `--w-c`, `--tbl-min`). ≥ 780 px no hay desplazamiento horizontal; < 780 px (móvil) la tabla conserva su desplazamiento interno.
+- 861–1100 px: panel lateral convertido en desplegable («Filtros, mercados y orden», cerrado por defecto, en dos columnas al abrirse); columnas 200/140/54/54/88/88/172 + fr, separación 6 px; navegación compacta sin cortes. 780–900 px: 188/132/52/52/84/84/164.
+- Medido (encabezados alineados con las filas en todos): 1920 (1609/1609), 1366 (1055/1055), 960 (925/925), 850 (815/815), 390 (móvil con desplazamiento interno).
+- Orden predeterminado: «Criterios: promedio descriptivo (mayor primero)» al entrar, recargar o volver a 1 GOL PRIMER TIEMPO; ya no lo cambia el preset ni lo marca como modificado; sin dato al final, empates por horario. Cambio manual verificado.
+- ESCÁNER en #FF6A00 sobre fondo negro (antes azul). Punto de estado: verde disponible, ámbar muestra parcial / solo referencia histórica, rojo sin datos o error, gris sin consultar: se conserva.
+
+## Filtros en dos columnas independientes y punto de disponibilidad del Escáner (2026-12-15)
+
+- 861–1100 px: filtros en dos columnas independientes (izquierda Ligas + Perfil; derecha Ordenar + Preset con «＋ Filtros», Aplicar y Quitar). Antes compartían filas de la grilla y Ligas se estiraba al alto de Ordenar; ahora cada columna apila sus paneles sin huecos y con menos relleno vertical. Cada sección sigue abriéndose y cerrándose por separado; «Ocultar filtros» se conserva. En escritorio ancho y móvil el orden visual sigue siendo Ligas, Ordenar, Perfil, Preset.
+- Punto junto a ESCÁNER (`scannerStatus`, data_status del backend): gris = sin consultar; verde = `available`; naranja #FF6A00 = `partial` o `historical_reference_only`; rojo = `unavailable` (sin datos) o error de la consulta. Tooltip con el texto del estado real. Lógica sin cambios.
+- Verificado: 1920 (1609/1609), 1366 (1055/1055), 960 (925/925), 850 (815/815) sin desplazamiento horizontal; 390 con desplazamiento interno de la tabla.
+
+## Cuotas prematch: Bet365 como quinta casa y motivo de ausencia (2026-12-15)
+
+- Auditoría con 148 respuestas reales de `/odds` ya en caché (detalle en `docs/AUDITORIA_CUOTAS.md`): 68 con cuotas, las 68 con el mercado HT Over 0,5 y al menos una casa autorizada; 80 sin cuota, todas porque el proveedor no devolvió cuotas prematch (ligas menores, juveniles, femeninas, copas menores). 0 errores internos de identificación, 0 cuotas descartadas por el parser.
+- Catálogo del proveedor (1 consulta, 2 solicitudes): Bet365 = 8, 1xBet = 11, Betano = 32; Rushbet y BetPlay no existen en API-Football. Mercado id 6 «Goals Over/Under First Half», selección «Over 0.5».
+- Bet365 incorporada (id 8 + nombre exacto). Las casas se identifican por id oficial + nombre exacto; un id distinto con el mismo nombre se rechaza. El mercado se reconoce por id 6 o nombre exacto; nunca FT.
+- Celda: «BETANO · 1.28 · +5.1%» (casa ganadora, precio, valor = (cuota / cuota justa − 1) × 100). Sin precio: «SIN CUOTA DISPONIBLE» con motivo (sin cuotas prematch / casa no disponible / sin mercado HT / sin línea Over 0,5 / error) o «— —» si el partido ya empezó o todavía no se consultó.
+- Ventana documentada de API-Football (1–14 días antes, actualización cada 3 h): no se piden cuotas de partidos iniciados ni a más de 14 días; la caché local de cuotas pasa de 15 min a 3 h.
+- Backend (escaner `e86df22`): `/api/v1/betpractice/odds/catalog` (caché 24 h, `APIQuotaManager`, sesión y límite por cliente) y descarte de precios suspendidos.
+- Pruebas: 167 frontend (19 nuevas), 236 backend (3 nuevas).
+
+## Rushbet y BetPlay retiradas (2026-12-15)
+
+- Casas autorizadas: Betano (32), 1xBet (11) y Bet365 (8). Rushbet y BetPlay se quitaron por pedido del propietario: no existen en el catálogo de API-Football y nunca tuvieron precio en la auditoría, así que ningún partido pierde cuota.
+- Los perfiles guardados no se modifican; si tenían una de esas casas como favorita, no tiene efecto.
+- Pruebas: 166.
+
+## Caché persistente, Favoritos con estrategia y barra sin perfil (2026-12-15)
+
+- Backend (escaner `4117465`): `app/services/api_cache.py` guarda en SQLite las respuestas de API-Football delante de `APIQuotaManager` (sin cambios), con vencimiento por tipo de dato, un solo pedido simultáneo por clave y contadores en `/api/v1/betpractice/cache-stats`.
+- Navegador: partidos, históricos, análisis, cuotas y estadísticas en IndexedDB con el vencimiento del servidor; `trace.ts` cuenta el origen de cada lectura.
+- Favoritos: `computeRow` y `MatchRow` compartidos con Pre partido; `favorites.ts` registra uno o varios orígenes por partido con preset, filtros, fecha y datos.
+- Se quitó «Perfil activo» de la barra superior; el sistema de perfiles no cambió.
+- Pruebas: 188 frontend, 258 backend. Revisión visual en 1920, 1366, 960 y 390 px con proveedor simulado (sin consumir cuota).
+
+## Barra superior y panel lateral más limpios (2026-12-15)
+
+- Se quitó el indicador «Datos reales (API-Football)»; el contador de consultas y la salida siguen igual.
+- Países: botón «PAÍSES (n)» con la lista cerrada al entrar; «Limpiar» solo dentro de la lista.
+- Preset: visibles el selector y «Guardar cambios»; «Duplicar» pasó a «Administrar preset». Un solo indicador «FILTROS (n ACTIVOS)»; el detalle de límites está en el panel de filtros.
+- El bloque lateral Perfil aparece solo con dos perfiles o más.
+- Zona central sin cambios: HTML, posiciones, estilos y píxeles idénticos en 1920, 1366, 960 y 390 px. 192 pruebas.
+
+## Nueva identidad del ingreso y acceso con aprobación (2026-12-15)
+
+- Ingreso en negro, blanco y naranja; monograma BP nuevo en la pantalla, el favicon, el icono de Apple y el manifiesto. El panel autenticado no cambió.
+- «Solicitar acceso» con el correo, confirmación del propietario y enlace personal de un solo uso. La credencial del propietario queda solo en `#/propietario`.
+- `#/accesos` (propietario) gestiona solo BET PRACTICE: aprobar, rechazar, revocar, crear enlace y ver el registro.
+- Backend publicado y Gmail configurado en Railway. Las solicitudes siguen apagadas (`BETPRACTICE_ACCESS_ENABLED=0`) hasta activarlas y probar una solicitud real.
+- La prueba intermitente de `cache.test.ts` (un temporizador real cruzaba de una prueba a otra) quedó aislada.
+
+## Preset privado, colores de la cuota y ACCESOS (2026-12-15)
+
+- **Preset privado:** sus parámetros dejan de estar en el código, las pruebas y estas notas. Los entrega `GET/PUT /api/v1/betpractice/private-presets` solo a los correos autorizados del backend, con la identidad de la sesión por correo (la sesión con token no tiene correo: no lo recibe). `src/studio/privatePresets.ts` aparta las copias antiguas de cada navegador sin borrarlas ni mostrarlas, y la copia propia del propietario se sube una vez sin cambios. Hay **una sola copia compartida** por los correos autorizados: lo que guarda uno lo ve el otro al volver a la pestaña (o en menos de un minuto con la página a la vista), y un guardado hecho sobre una versión vieja se rechaza (409) y carga la más reciente. Duplicados y «guardar como nuevo» de un preset privado también son privados.
+- Los respaldos JSON no incluyen lo privado salvo que una sesión autorizada lo marque en Ajustes; al restaurarlos se conserva la configuración que ya tenía cada favorito.
+- Sin permiso: no aparece en selectores ni en Perfil, no se exporta, y «Origen» en Favoritos muestra «Configuración privada». Los favoritos guardados no cambian.
+- **Colores:** cuota justa #FF6A00; Prob. estimada (según el porcentaje mostrado) verde desde 80, amarillo de 51 a 79, rojo hasta 50. Solo presentación.
+- **ACCESOS** en mayúsculas con la misma clase que las demás pestañas. La ven la credencial del propietario y los correos de propietario que define el backend (`can_manage`); estar aprobado para usar la app no alcanza. El enlace del correo funciona aunque esté abierta la sesión con token, y «Cerrar sesión» cierra las dos.

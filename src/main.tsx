@@ -22,7 +22,7 @@ function Root() {
     return () => window.removeEventListener('hashchange', on);
   }, []);
   return (
-    <AccessGate apiBase={REAL_API_BASE} platform="betpractice" title="BET PRACTICE ANÁLISIS" subtitle="Proyecto independiente de análisis de fútbol">
+    <AccessGate apiBase={REAL_API_BASE}>
       {access => (demo
         ? <Suspense fallback={null}><LegacyApp access={access} /></Suspense>
         : <StudioApp access={access} apiBase={REAL_API_BASE} />)}

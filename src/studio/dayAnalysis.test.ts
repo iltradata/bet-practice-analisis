@@ -1,7 +1,7 @@
 // Análisis de jornada: plan deduplicado, carriles, reintentos, límites, cancelación y parciales (todo simulado).
 import { describe, expect, it, vi } from 'vitest';
 import { RealApiError } from '../realApi';
-import { classify, competitionSeasonsFor, planDay, runDay, summarize, type DayFixture } from './dayAnalysis';
+import { classify, competitionSeasonsFor, planDay, runDay, splitDay, summarize, withHistories, type DayFixture } from './dayAnalysis';
 import { competitionSeasons } from './prematch';
 
 const fx = (id: number, leagueId: number, status = 'NS', season = 2026): DayFixture => ({ id, leagueId, season, status });
@@ -20,6 +20,30 @@ describe('plan de la jornada', () => {
     expect(plan.histories.filter(h => h.leagueId === 143)).toHaveLength(5);
     expect(plan.scans).toEqual([1, 2, 3, 4, 6]);
     expect(plan.odds).toEqual([1, 2, 3]);
+  });
+});
+
+describe('protección de lo guardado', () => {
+  const now = 1000;
+  const all = planDay([{ ...fx(1, 140), t: 2000 }, { ...fx(2, 140), t: 2000 }, { ...fx(3, 143), t: 500 }, { ...fx(4, 39, 'FT'), t: 1 }], () => 'league');
+  const saved = { scans: new Map([[1, true], [4, false]]), odds: new Map([[1, true]]), histories: new Map([['140:2026', true], ['140:2025', false]]) };
+  it('separa lo que falta, las cuotas y lo vencido; un análisis guardado nunca entra en «lo que falta»', () => {
+    const s = splitDay(all, saved, now);
+    expect(s.missing.plan.scans).toEqual([2, 3]);
+    expect(s.missing.plan.odds).toEqual([2]); // el 3 ya empezó
+    expect(s.missing.plan.histories.some(h => h.leagueId === 140)).toBe(false);
+    expect(s.odds.plan).toMatchObject({ scans: [], histories: [], odds: [1, 2] });
+    expect(s.recalc.plan).toMatchObject({ scans: [1], odds: [], histories: [{ leagueId: 140, season: 2026 }] });
+    expect(s.missing.calls).toBe(2 * 8 + s.missing.plan.histories.length + 1);
+    expect(s.recalc.calls).toBe(9);
+    const more = withHistories(s.missing, all, s.recalc.plan.histories);
+    expect(more.calls).toBe(s.missing.calls + 1);
+    expect(more.plan.scans).toEqual([2, 3]);
+  });
+  it('con todo guardado no hay nada que completar', () => {
+    const full = { scans: new Map(all.scans.map(i => [i, true])), odds: new Map(all.odds.map(i => [i, false])), histories: new Map(all.histories.map(h => [`${h.leagueId}:${h.season}`, false])) };
+    const s = splitDay(all, full, now);
+    expect([s.missing.calls, s.odds.calls]).toEqual([0, 0]);
   });
 });
 

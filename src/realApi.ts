@@ -27,6 +27,7 @@ export type RealFixturesResponse = {
   date: string;
   timezone: string;
   updated_at: string;
+  expires_at?: string | null;
   data_status: 'available' | 'empty' | 'cached';
 };
 export type RealUsedMatch = {
@@ -94,6 +95,7 @@ export type RealOdds = {
   bookmakers: { id: number | null; name: string; markets: RealOddsMarket[] }[];
   provider_updated_at: string | null;
   updated_at: string;
+  expires_at?: string | null;
   data_status: 'available' | 'empty' | 'cached';
 };
 export type RealTeamStats = {
@@ -119,6 +121,9 @@ export type RealTeamStats = {
   updated_at: string;
 };
 export type RealFixtureStats = { fixture_id: number; market: string; teams: RealTeamStats[] };
+
+/** Hoy (UTC), por endpoint del proveedor: lecturas de la caché compartida y consultas reales. */
+export type CacheStats = { day: string; totals: Record<string, number>; endpoints: Record<string, Record<string, number>>; stored_responses: number; stored_bytes: number };
 
 export class RealApiError extends Error {
   constructor(message: string, readonly kind: 'connection' | 'provider' | 'rate_limit' | 'unauthorized', readonly retryAfter: number | null = null) {
@@ -160,11 +165,12 @@ async function getJson<T>(path: string, params: Record<string, string | number>,
 }
 
 export const realApi = {
-  fixtures: (date: string, signal?: AbortSignal) =>
-    getJson<RealFixturesResponse>('/api/v1/betpractice/fixtures', { date, timezone: REAL_TIMEZONE }, signal),
+  fixtures: (date: string, signal?: AbortSignal, refresh = false) =>
+    getJson<RealFixturesResponse>('/api/v1/betpractice/fixtures', { date, timezone: REAL_TIMEZONE, ...(refresh ? { refresh: 'true' } : {}) }, signal),
   analysis: (fixtureId: number, signal?: AbortSignal) =>
     getJson<RealAnalysis>('/api/v1/betpractice/analysis', { fixture_id: fixtureId, timezone: REAL_TIMEZONE }, signal),
   odds: (fixtureId: number, signal?: AbortSignal) => getJson<RealOdds>('/api/v1/betpractice/odds', { fixture_id: fixtureId }, signal),
+  cacheStats: (signal?: AbortSignal) => getJson<CacheStats>('/api/v1/betpractice/cache-stats', {}, signal),
   /** Consumo diario compartido (lee APIQuotaManager; no consulta al proveedor). */
   usage: (signal?: AbortSignal) => getJson<unknown>('/api/v1/betpractice/usage', {}, signal),
   stats: (fixtureId: number, signal?: AbortSignal) =>

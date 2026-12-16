@@ -122,7 +122,7 @@ function FixtureView({ fixture, date }: { fixture: StudioFixture; date: string }
         </div>
         {fixture.league_id == null && <Notice kind="warn">El backend no informó liga/temporada para este partido: no se pueden calcular históricos.</Notice>}
         {oddsState === 'error' && <Notice kind="error">{oddsError}</Notice>}
-        {odds && !odds.bookmakers.length && <Notice kind="info">El proveedor no publica cuotas para este partido (respuesta vacía válida). La cuota real sigue calculándose con los históricos.</Notice>}
+        {odds && !odds.bookmakers.length && <Notice kind="info">El proveedor no publica cuotas para este partido (respuesta vacía válida). La cuota justa sigue calculándose con los históricos.</Notice>}
         {hist.pending > 0 && <Loading label={`Cargando históricos (${keys.length - hist.pending}/${keys.length})…`} />}
         {[...hist.errors.values()].length > 0 && <Notice kind="warn">Algunas temporadas no se pudieron cargar: {[...hist.errors.values()].join(' · ')}</Notice>}
       </header>
@@ -352,7 +352,7 @@ function OddsTab({ odds, a, onLoad }: { odds: RealOdds | null; a: { estimates: M
   if (!odds) return <section className="st-card"><Empty title="Cuotas no cargadas" /><button type="button" className="st-btn primary" onClick={onLoad}>Cargar cuotas del proveedor</button></section>;
   if (!odds.bookmakers.length) return <Notice kind="info">El proveedor no tiene cuotas para este partido (respuesta vacía válida).</Notice>;
   const markets = MARKETS.filter(m => bookOddsFor(odds, m).length);
-  const books = HOUSES.map(h => h.label); // solo las cuatro casas autorizadas
+  const books = HOUSES.map(h => h.label); // solo las casas autorizadas
   return (
     <section className="st-card st-scroll-x">
       <h3>Comparador de cuotas · actualizado {stamp(odds.provider_updated_at ?? odds.updated_at)}</h3>

@@ -1,5 +1,5 @@
 // En vivo: partidos que van 0-0 en el 1er tiempo dentro de una ventana de minutos, con la referencia prepartido
-// (cuota real y criterios del perfil activo) y aviso con sonido cuando uno pasa el umbral.
+// (cuota justa y criterios del perfil activo) y aviso con sonido cuando uno pasa el umbral.
 // No consulta nada al abrir: solo con «Actualizar ahora» o el automático (que se apaga solo).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { statusKind } from '../../realApi';
@@ -158,7 +158,7 @@ export function Live() {
         rows.length ? (
           <div style={{ overflowX: 'auto' }}>
             <table className="bp-dt">
-              <thead><tr><th className="l">Liga</th><th>Min</th><th className="l">Partido</th><th>Marcador</th><th>Cuota real 1T</th><th>Prob.</th><th>Criterios</th><th>Umbral</th><th /></tr></thead>
+              <thead><tr><th className="l">Liga</th><th>Min</th><th className="l">Partido</th><th>Marcador</th><th>Cuota justa 1T</th><th>Prob.</th><th>Criterios</th><th>Umbral</th><th /></tr></thead>
               <tbody>{rows.map(f => {
                 const v = calc.get(f.id);
                 return (

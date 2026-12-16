@@ -183,7 +183,7 @@ function Results({ system, onExclude }: { system: BacktestSystem; onExclude: (te
           <div className="st-tile"><span>Unidades</span><b className={stats.profit >= 0 ? 'pos' : 'neg'}>{signed(stats.profit, 2)}</b><small>apostado {num(stats.n * system.stake)}</small></div>
           <div className="st-tile"><span>Tasa de acierto</span><b>{pct(stats.rate, 1)}</b><small>{stats.hits} aciertos · {stats.n - stats.hits} fallos</small></div>
           <div className="st-tile"><span>Muestra</span><b>{stats.n}</b><small>de {result.examined} partidos examinados</small></div>
-          <div className="st-tile"><span>Cuota de equilibrio</span><b>{odd(stats.hits ? stats.n / stats.hits : null)}</b><small>cuota real media {odd(result.avgFair)}</small></div>
+          <div className="st-tile"><span>Cuota de equilibrio</span><b>{odd(stats.hits ? stats.n / stats.hits : null)}</b><small>cuota justa media {odd(result.avgFair)}</small></div>
           <div className="st-tile"><span>Drawdown máx.</span><b className="neg">-{num(stats.dd)}</b><small>rachas: {result.longestWin} G / {result.longestLoss} P</small></div>
         </div>
         <p className="st-hint">Excluidos: {result.skippedNoData} sin dato necesario (p. ej. sin marcador HT) · {result.skippedSample} sin muestra previa suficiente.</p>

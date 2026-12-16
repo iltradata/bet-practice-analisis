@@ -10,7 +10,9 @@
 // lo transitorio y todo se puede cancelar (p. ej. al cambiar de fecha).
 import { RealApiError } from '../realApi';
 
-export type DayFixture = { id: number; leagueId: number | null; season: number | null; status: string };
+/** t = inicio (ms); sirve para no pedir cuotas prematch fuera de la ventana del proveedor (1–14 días antes). */
+export type DayFixture = { id: number; leagueId: number | null; season: number | null; status: string; t?: number };
+const ODDS_WINDOW_MS = 14 * 86_400_000;
 export type CompetitionKind = 'league' | 'cup';
 
 /** Temporadas de la competición del partido: liga = actual + anterior; copa = actual + 4 anteriores. */
@@ -30,7 +32,7 @@ export type DayPlan = {
 };
 
 /** Trabajos deduplicados para la jornada. */
-export function planDay(fixtures: DayFixture[], kindOf: (leagueId: number) => CompetitionKind, extraSeasons: (season: number) => number[] = () => []): DayPlan {
+export function planDay(fixtures: DayFixture[], kindOf: (leagueId: number) => CompetitionKind, extraSeasons: (season: number) => number[] = () => [], now = Date.now()): DayPlan {
   const valid = fixtures.filter(f => !NOT_PLAYABLE.has(f.status));
   const seen = new Set<string>();
   const histories: { leagueId: number; season: number }[] = [];
@@ -45,7 +47,39 @@ export function planDay(fixtures: DayFixture[], kindOf: (leagueId: number) => Co
     fixtures: valid,
     histories,
     scans: [...new Set(valid.map(f => f.id))],
-    odds: [...new Set(valid.filter(f => NOT_STARTED.has(f.status)).map(f => f.id))],
+    odds: [...new Set(valid.filter(f => NOT_STARTED.has(f.status) && (f.t == null || !Number.isFinite(f.t) || f.t - now <= ODDS_WINDOW_MS)).map(f => f.id))],
+  };
+}
+
+// ---------- protección de lo guardado ----------
+/** Lo guardado de una jornada: clave → ¿venció? Si la clave no está, no hay registro. */
+export type SavedState = { scans: Map<number, boolean>; odds: Map<number, boolean>; histories: Map<string, boolean> };
+export type DayWork = { plan: DayPlan; calls: number };
+/** Consultas aproximadas por análisis nuevo: partido, H2H y, por equipo, sus temporadas y unas dos temporadas de partidos. */
+export const CALLS_PER_SCAN = 8;
+const work = (all: DayPlan, scans: number[], histories: DayPlan['histories'], odds: number[]): DayWork => {
+  const s = new Set(scans); const o = new Set(odds); const h = new Set(histories.map(x => `${x.leagueId}:${x.season}`));
+  return {
+    plan: { fixtures: all.fixtures.filter(f => s.has(f.id) || o.has(f.id) || h.has(`${f.leagueId}:${f.season}`)), scans, histories, odds },
+    calls: scans.length * CALLS_PER_SCAN + histories.length + odds.length,
+  };
+};
+/** Suma a un trabajo las temporadas de liga guardadas que vencieron (los análisis guardados no se tocan). */
+export const withHistories = (w: DayWork, all: DayPlan, histories: DayPlan['histories']): DayWork => work(all, w.plan.scans, [...w.plan.histories, ...histories], w.plan.odds);
+/**
+ * Separa la jornada en tres trabajos independientes que nunca se mezclan:
+ *   missing = solo lo que no está guardado (con las cuotas de los partidos que se analizan por primera vez);
+ *   odds    = cuotas vencidas o faltantes de partidos que todavía no empezaron;
+ *   recalc  = análisis e históricos guardados que vencieron (requiere confirmación).
+ */
+export function splitDay(all: DayPlan, saved: SavedState, now = Date.now()): { missing: DayWork; odds: DayWork; recalc: DayWork } {
+  const t = new Map(all.fixtures.map(f => [f.id, f.t]));
+  const upcoming = all.odds.filter(id => { const k = t.get(id); return (k == null || !Number.isFinite(k) || k > now) && saved.odds.get(id) !== false; });
+  const newScans = all.scans.filter(id => !saved.scans.has(id)); const isNew = new Set(newScans);
+  return {
+    missing: work(all, newScans, all.histories.filter(h => !saved.histories.has(`${h.leagueId}:${h.season}`)), upcoming.filter(id => isNew.has(id))),
+    odds: work(all, [], [], upcoming),
+    recalc: work(all, all.scans.filter(id => saved.scans.get(id) === true), all.histories.filter(h => saved.histories.get(`${h.leagueId}:${h.season}`) === true), []),
   };
 }
 

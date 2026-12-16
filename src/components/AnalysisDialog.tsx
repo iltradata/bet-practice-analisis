@@ -212,7 +212,7 @@ export function AnalysisDialog({
                 [
                   ['ppg_home', 'PPG local'],
                   ['ppg_away', 'PPG visitante'],
-                  ['sample', 'Tamaño de muestra de cuota real'],
+                  ['sample', 'Tamaño de muestra de cuota justa'],
                 ].map(([key, label]) => rf('misc', key, label))}
             </div>
             <div className="modal-actions">
@@ -244,7 +244,7 @@ export function AnalysisDialog({
                 </select>
               </label>
             </div>
-            <h3>Muestra de cuota real · {activeMarket?.label ?? modalMarketId}</h3>
+            <h3>Muestra de cuota justa · {activeMarket?.label ?? modalMarketId}</h3>
             <p className="muted">
               {metric.n} partidos únicos · {Math.round(metric.rate)}% de aciertos · cuota justa {oddsLabel(metric.fair)}
             </p>

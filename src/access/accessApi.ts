@@ -1,9 +1,9 @@
-// Shared access-control client (same file in ESCÁNER and BET PRACTICE).
+// Access-control client. The «betpractice» methods belong only to this application; the ESCÁNER keeps its own flow.
 // Sessions are HttpOnly cookies set by the backend; nothing sensitive is stored in the browser.
 
 export type Platform = 'betpractice' | 'scanner'
 export type AccessStatus = 'none' | 'pending' | 'approved' | 'rejected' | 'suspended' | 'revoked'
-export type Me = { authenticated: boolean; is_admin: boolean; email: string | null; dev_bypass?: boolean; owner?: boolean; platforms: Record<Platform, AccessStatus> }
+export type Me = { authenticated: boolean; is_admin: boolean; email: string | null; dev_bypass?: boolean; owner?: boolean; /** Puede administrar ACCESOS de BET PRACTICE (lo decide el backend). */ can_manage?: boolean; platforms: Record<Platform, AccessStatus> }
 export type AccessConfig = { email_verification_available: boolean; code_ttl_minutes: number; personal_mode?: boolean; requests_enabled?: boolean }
 export type AdminUser = {
   id: number
@@ -20,6 +20,18 @@ export type AdminSummary = {
 }
 export type AccessEvent = { platform: string | null; action: string; from_status: string | null; to_status: string | null; actor: string; created_at: string }
 export type AdminAction = 'approve' | 'reject' | 'suspend' | 'reactivate' | 'revoke'
+
+export type DecisionPreview = { decision: 'approve' | 'reject'; email: string; requested_at: string }
+export type DecisionResult = { status: 'approved' | 'rejected' | 'revoked'; email: string; email_sent: boolean | null }
+export type PanelAction = 'approve' | 'reject' | 'revoke'
+export type BetPracticeUser = {
+  id: number; email: string; status: 'pending' | 'approved' | 'rejected' | 'revoked' | 'expired'
+  requested_at: string; decided_at: string | null; active_sessions: number; owner?: boolean
+}
+export type BetPracticePanel = {
+  enabled: boolean; missing_variables: string[]; users: BetPracticeUser[]
+  audit: { action: string; actor: string; created_at: string; email: string | null }[]
+}
 
 export const PLATFORM_NAMES: Record<Platform, string> = { betpractice: 'BET PRACTICE', scanner: 'ESCÁNER' }
 export const STATUS_NAMES: Record<AccessStatus, string> = {
@@ -74,7 +86,30 @@ export function createAccessApi(base: string) {
     return body as T
   }
   const json = (method: string, payload: unknown): RequestInit => ({ method, body: JSON.stringify(payload) })
+  const BP = '/api/v1/betpractice/access'
+  const BP_ADMIN = '/api/v1/admin/betpractice-access'
   return {
+    /** Sesión del propietario (con la del correo, si también está abierta) o la de un correo autorizado para BET PRACTICE. */
+    betpracticeMe: async (): Promise<Me> => {
+      const owner = await call<Me>('/api/v1/access/me')
+      const isOwner = owner.authenticated && (owner.is_admin || owner.platforms.betpractice === 'approved')
+      // Un backend anterior a este flujo responde 404: equivale a no tener sesión. Al propietario nunca lo frena.
+      const user = await call<{ authenticated: boolean; email: string | null; can_manage?: boolean }>(`${BP}/me`).catch((e: unknown): { authenticated: boolean; email: string | null; can_manage?: boolean } => {
+        if (isOwner || (e instanceof AccessApiError && e.status === 404)) return { authenticated: false, email: null }
+        throw e
+      })
+      if (isOwner) return { ...owner, email: user.email ?? owner.email, can_manage: owner.is_admin || user.can_manage }
+      return { authenticated: user.authenticated, is_admin: false, can_manage: user.can_manage, email: user.email, platforms: { betpractice: user.authenticated ? 'approved' : 'none', scanner: 'none' } }
+    },
+    betpracticeConfig: () => call<{ requests_available: boolean }>(`${BP}/config`),
+    requestAccess: (email: string, website: string) => call<{ message: string }>(`${BP}/requests`, json('POST', { email, website })),
+    loginWithLink: (token: string) => call<{ email: string }>(`${BP}/login`, json('POST', { token })),
+    betpracticeLogout: () => call<void>(`${BP}/logout`, { method: 'POST' }),
+    previewDecision: (token: string) => call<DecisionPreview>(`${BP}/decisions/preview`, json('POST', { token })),
+    decide: (token: string) => call<DecisionResult>(`${BP}/decisions`, json('POST', { token })),
+    betpracticePanel: () => call<BetPracticePanel>(BP_ADMIN),
+    betpracticeAction: (id: number, action: PanelAction) => call<DecisionResult>(`${BP_ADMIN}/${id}/actions`, json('POST', { action })),
+    betpracticeLoginLink: (id: number) => call<{ url: string }>(`${BP_ADMIN}/${id}/login-link`, { method: 'POST' }),
     me: () => call<Me>('/api/v1/access/me'),
     config: () => call<AccessConfig>('/api/v1/access/config'),
     requestCode: (email: string, platforms: Platform[], website: string) =>

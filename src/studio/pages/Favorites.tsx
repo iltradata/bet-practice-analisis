@@ -1,21 +1,25 @@
 // Favoritos: próximos partidos guardados e historial con su resultado real en el mercado elegido al guardarlos.
 // Cada favorito cuenta como 1U a la cuota de la casa que había al marcarlo; sin cuota guardada no suma ni resta.
-import { useMemo, useState } from 'react';
-import { statusKind } from '../../realApi';
-import { loadFixtures, type StudioFixture } from '../data';
-import { MARKET_BY_ID, orientFixture, type HistMatch } from '../engine';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { realApi, statusKind } from '../../realApi';
+import { inspectPlan, isCachedLocally, loadFixtures, loadOdds, loadScanner, renewHistory, type StudioFixture } from '../data';
+import { planDay, runDay, splitDay, withHistories, type CompetitionKind, type DayPlan, type DayWork } from '../dayAnalysis';
+import { lastSnapshot, refreshFixtures, strategiesOf } from '../favorites';
+import { parseUsage, refreshUsage } from '../usage';
+import { MARKET_BY_ID, orientFixture, seasonsFor, type HistMatch, type SampleMode } from '../engine';
 import { useStudio } from '../store';
-import { dateKey, go, hour, odd, shortDate } from '../ui';
+import { dateKey, go, odd } from '../ui';
+import { FavTable } from './FavTable';
+import { AnalyzeDialog, historyKeys, useLeagueKinds, widest, type AnalyzeOptions } from './PrePartido';
 
 type Outcome = 'won' | 'lost' | 'noalert' | 'pending' | 'void';
-type Item = { f: StudioFixture; outcome: Outcome; units: number; strategy: string; marketLabel: string };
+type Item = { f: StudioFixture; outcome: Outcome; units: number; strategies: string[] };
 const RANGES = [['7', '7 días'], ['30', '30 días'], ['month', 'Este mes'], ['all', 'Todo']] as const;
 
-function evaluate(f: StudioFixture): Item {
+export function evaluate(f: StudioFixture): Item {
   const pick = f.pick;
   const market = MARKET_BY_ID.get(pick?.marketId ?? 'ht_over05');
-  const strategy = pick?.strategy ?? 'Sin perfil';
-  const base = { f, strategy, marketLabel: market?.label ?? '—' };
+  const base = { f, strategies: strategiesOf(f) };
   if (statusKind(f.status.short) !== 'finished' || f.goals.home == null || f.goals.away == null || !market) {
     return { ...base, outcome: ['PST', 'CANC', 'ABD'].includes(f.status.short) ? 'void' : 'pending', units: 0 };
   }
@@ -26,10 +30,33 @@ function evaluate(f: StudioFixture): Item {
   return { ...base, outcome: hit ? 'won' : 'lost', units: hit ? pick.odd - 1 : -1 };
 }
 
+/**
+ * Qué se podría pedir para los favoritos, sin consultar nada:
+ *   plan  = análisis, históricos y cuotas de los partidos por jugar;
+ *   extra = históricos para dibujar los que no tienen datos registrados al seleccionarlos (solo si no están guardados);
+ *   dates = fechas de los pendientes, para traer marcadores y horarios (una consulta por fecha).
+ */
+export function favoritesPlan(list: StudioFixture[], kindOf: (id: number | null | undefined) => CompetitionKind, mode: SampleMode, now = Date.now()): { plan: DayPlan; extra: DayPlan['histories']; open: StudioFixture[]; dates: string[] } {
+  const open = list.filter(f => evaluate(f).outcome === 'pending');
+  const upcoming = open.filter(f => statusKind(f.status.short) === 'scheduled' && Date.parse(f.date) > now);
+  const plan = planDay(upcoming.map(f => ({ id: f.id, leagueId: f.league_id ?? null, season: f.league_season ?? null, status: f.status.short, t: Date.parse(f.date) })), kindOf, s => seasonsFor(mode, s), now);
+  const planned = new Set(plan.histories.map(h => `${h.leagueId}:${h.season}`));
+  return {
+    plan, open, dates: [...new Set(open.map(f => dateKey(new Date(f.date))))],
+    extra: historyKeys(list.filter(f => !upcoming.includes(f) && !lastSnapshot(f)), mode, kindOf).filter(h => !planned.has(`${h.leagueId}:${h.season}`)),
+  };
+}
+
 export function Favorites({ vip = false }: { vip?: boolean } = {}) {
-  const { favFixtures: allFav, favTeams, toggleFavFixture, toggleFavTeam, replaceAll, notify } = useStudio();
+  const { favFixtures: allFav, favTeams, toggleFavTeam, updateFavFixtures, profile, user, notify } = useStudio();
   const [tab, setTab] = useState<'next' | 'hist' | 'teams'>('next');
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState('');
+  const [version, setVersion] = useState(0);
+  const abort = useRef<AbortController | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; abort.current?.abort(); }; }, []);
+  const [ask, setAsk] = useState<(AnalyzeOptions & { open: StudioFixture[]; dates: string[] }) | null>(null);
+  const kindOf = useLeagueKinds('only');
   const [range, setRange] = useState<(typeof RANGES)[number][0]>('30');
   const [strategy, setStrategy] = useState('all');
   const [bank, setBank] = useState(10000);
@@ -41,23 +68,52 @@ export function Favorites({ vip = false }: { vip?: boolean } = {}) {
   const next = items.filter(i => i.outcome === 'pending' && statusKind(i.f.status.short) !== 'finished').sort((a, b) => Date.parse(a.f.date) - Date.parse(b.f.date));
   const history = items.filter(i => i.outcome !== 'pending' || statusKind(i.f.status.short) === 'finished');
 
-  async function refresh() {
-    setBusy(true);
-    const dates = [...new Set(allFav.map(f => dateKey(new Date(f.date))))];
-    let updated = 0; let failed = 0;
-    const out = [...allFav]; // siempre la base completa: en VIP no se pierden los demás favoritos
+  /** ACTUALIZAR no consulta por sí solo: muestra qué hay guardado, a cuántos partidos afecta cada opción y cuánto costaría. */
+  async function openUpdate() {
+    if (abort.current) { abort.current.abort(); return; }
+    const p = favoritesPlan(favFixtures, kindOf, widest([profile.sample, user.stats.sample, user.streaks.sample]));
+    const [saved, extra] = await Promise.all([inspectPlan(p.plan), inspectPlan({ fixtures: [], scans: [], odds: [], histories: p.extra })]);
+    const split = splitDay(p.plan, saved);
+    const missing = withHistories(split.missing, p.plan, p.extra.filter(h => !extra.histories.has(`${h.leagueId}:${h.season}`)));
+    if (!p.open.length && !missing.calls) { notify('No hay favoritos pendientes: los terminados ya están guardados.'); return; }
+    setAsk({ ...split, missing, all: p.plan, saved: saved.scans.size, remaining: null, open: p.open, dates: p.dates });
+    realApi.usage().then(b => { const u = parseUsage(b); if (u) setAsk(a => a && { ...a, remaining: u.remaining }); }).catch(() => undefined);
+  }
+  /** Marcadores y horarios: una consulta por fecha. No toca análisis, cuotas ni lo registrado al seleccionar. */
+  const updateResults = (open: StudioFixture[], dates: string[]) => execute(async signal => {
+    const fresh = new Map<number, StudioFixture>(); let failed = 0;
     for (const d of dates) {
+      if (signal.aborted) break;
       try {
         const r = await loadFixtures(d, true);
-        for (let i = 0; i < out.length; i++) {
-          const fresh = r.items.find(x => x.id === out[i].id);
-          if (fresh) { out[i] = { ...fresh, pick: out[i].pick }; updated++; }
-        }
+        if (r.error) failed++; else for (const x of r.items) fresh.set(x.id, x);
       } catch { failed++; }
     }
-    await replaceAll({ favFixtures: out });
-    setBusy(false);
-    notify(failed ? `${updated} actualizados; ${failed} fechas no disponibles` : `${updated} favoritos actualizados`, failed ? 'error' : 'ok');
+    if (fresh.size) updateFavFixtures(list => refreshFixtures(list, fresh));
+    const updated = open.filter(f => fresh.has(f.id)).length;
+    return { text: `${updated} favoritos actualizados${failed ? `; ${failed} fechas no disponibles` : ''}`, ok: !failed };
+  });
+  /** Ejecuta solo lo elegido. Cada dato guardado se reemplaza recién cuando el nuevo llegó completo. */
+  const runWork = (w: DayWork) => execute(async signal => {
+    const p = await runDay(w.plan, { loadHistory: renewHistory, loadScanner, loadOdds, isCached: isCachedLocally }, signal, x => { if (!signal.aborted) setBusy(`${x.done}/${x.total}`); });
+    const bad = (st: string | undefined) => st === 'error' || st === 'pending';
+    const done = w.plan.fixtures.filter(f => !bad(p.scan.get(f.id)) && !bad(p.odds.get(f.id)) && !bad(p.history.get(`${f.leagueId}:${f.season}`))).length;
+    const text = w.plan.fixtures.length ? `${done} de ${w.plan.fixtures.length} partidos actualizados` : `${[...p.history.values()].filter(st => st === 'ok').length} de ${p.history.size} temporadas cargadas`;
+    return { text: p.stopped ?? `${text}${p.errors.length ? `. Consultas con error: ${p.errors.length} (se conserva lo guardado)` : ''}`, ok: !p.stopped && !p.errors.length };
+  });
+  async function execute(task: (signal: AbortSignal) => Promise<{ text: string; ok: boolean }>) {
+    if (abort.current) return;
+    setAsk(null);
+    const ctrl = new AbortController();
+    abort.current = ctrl;
+    setBusy('…');
+    const r = await task(ctrl.signal);
+    abort.current = null;
+    refreshUsage();
+    if (!mounted.current) return;
+    setVersion(v => v + 1);
+    setBusy('');
+    notify(ctrl.signal.aborted ? 'Actualización cancelada. Lo ya obtenido se conserva.' : r.text, r.ok && !ctrl.signal.aborted ? 'ok' : 'error');
   }
 
   const now = Date.now();
@@ -68,8 +124,8 @@ export function Favorites({ vip = false }: { vip?: boolean } = {}) {
     return t >= now - Number(range) * 86400_000;
   };
   const ranged = history.filter(inRange);
-  const strategies = [...new Set(history.map(i => i.strategy))];
-  const scoped = ranged.filter(i => strategy === 'all' || i.strategy === strategy);
+  const strategies = [...new Set(history.flatMap(i => i.strategies))];
+  const scoped = ranged.filter(i => strategy === 'all' || i.strategies.includes(strategy));
   const sum = (list: Item[]) => {
     const settled = list.filter(i => i.outcome === 'won' || i.outcome === 'lost');
     const won = settled.filter(i => i.outcome === 'won').length;
@@ -99,25 +155,16 @@ export function Favorites({ vip = false }: { vip?: boolean } = {}) {
           <button type="button" className={`bp-pill sm ${tab === 'next' ? 'on' : ''}`} onClick={() => setTab('next')}>Próximos ({next.length})</button>
           <button type="button" className={`bp-pill sm ${tab === 'hist' ? 'on' : ''}`} onClick={() => setTab('hist')}>Historial ({history.length})</button>
           <button type="button" className={`bp-pill sm ${tab === 'teams' ? 'on' : ''}`} onClick={() => setTab('teams')}>Equipos ({favTeams.length})</button>
-          <button type="button" className="bp-pill sm" disabled={busy || !favFixtures.length} onClick={() => void refresh()}>{busy ? 'Actualizando…' : '↻ Actualizar resultados'}</button>
+          <button type="button" className="bp-pill sm" disabled={!favFixtures.length} onClick={() => void openUpdate()} title={busy ? 'Cancelar la actualización en curso (lo ya obtenido se conserva)' : 'Elegí qué actualizar: antes de consultar muestra cuántos partidos y cuántas consultas'}>{busy ? `■ Cancelar ${busy}` : '↻ Actualizar'}</button>
         </div>
       </div>
 
+      {ask && <AnalyzeDialog o={ask} listCall={0} title="Actualizar favoritos" onRun={w => void runWork(w)} onClose={() => setAsk(null)}
+        intro={ask.all.scans.length ? <><b>{ask.saved}</b> de <b>{ask.all.scans.length}</b> partidos por jugar ya tienen su análisis guardado. No se vuelven a pedir.</> : 'No hay favoritos por jugar.'}
+        results={{ matches: ask.open.length, calls: ask.dates.length, run: () => void updateResults(ask.open, ask.dates) }} />}
+
       {tab === 'next' && (next.length ? (
-        <div style={{ overflowX: 'auto' }}>
-          <table className="bp-dt">
-            <thead><tr><th>Fecha</th><th>Hora</th><th className="l">Partido</th><th className="l">Liga</th><th className="l">Mercado</th><th>Cuota</th><th className="l">Perfil</th><th /></tr></thead>
-            <tbody>{next.map(i => (
-              <tr key={i.f.id}>
-                <td>{shortDate(i.f.date)}</td><td>{hour(i.f.date)}</td>
-                <td className="l"><button type="button" className="bp-a" style={{ color: 'var(--text)' }} onClick={() => go(`explorar/partido/${dateKey(new Date(i.f.date))}/${i.f.id}`)}>{i.f.home_team.name} vs {i.f.away_team.name}</button></td>
-                <td className="l bp-muted">{i.f.competition}</td><td className="l">{i.marketLabel}</td>
-                <td>{i.f.pick?.odd ? odd(i.f.pick.odd) : <span className="bp-muted">sin cuota</span>}</td><td className="l">{i.strategy}</td>
-                <td><button type="button" className="bp-star on" onClick={() => toggleFavFixture(i.f)} aria-label="Quitar de favoritos">★</button></td>
-              </tr>
-            ))}</tbody>
-          </table>
-        </div>
+        <FavTable items={next.map(i => i.f)} version={version} />
       ) : <p className="bp-note" style={{ textAlign: 'center', marginTop: 30 }}>No tenés partidos guardados por jugarse. En <b>Pre partido</b> tocá la estrella ☆ de un partido para guardarlo acá. Cuando terminan pasan al <b>Historial</b>.</p>)}
 
       {tab === 'hist' && (
@@ -127,7 +174,7 @@ export function Favorites({ vip = false }: { vip?: boolean } = {}) {
           </div>
           <div className="bp-strats">
             {['all', ...strategies].map(st => {
-              const x = sum(ranged.filter(i => st === 'all' || i.strategy === st));
+              const x = sum(ranged.filter(i => st === 'all' || i.strategies.includes(st)));
               return (
                 <button type="button" key={st} className={`bp-strat ${strategy === st ? 'on' : ''}`} onClick={() => setStrategy(st)}>
                   <b>{st === 'all' ? 'Todas' : st}</b>
@@ -167,41 +214,23 @@ export function Favorites({ vip = false }: { vip?: boolean } = {}) {
               </div>
             </div>
           </div>
-          <div className="bp-2col">
-            <div className="bp-box">
-              <div className="bp-row between" style={{ flexWrap: 'wrap' }}><h4>Partidos</h4>
-                <div className="bp-row" style={{ flexWrap: 'wrap' }}>
-                  {([['all', 'Todos'], ['won', 'Ganadas'], ['lost', 'Perdidas'], ['noalert', 'Sin cuota'], ['void', 'Nulos']] as const).map(([id, l]) => (
-                    <button type="button" key={id} className={`bp-pill xs ${filter === id ? 'on' : ''}`} onClick={() => setFilter(id)}>{l}</button>
-                  ))}
-                </div>
-              </div>
-              <div style={{ overflowX: 'auto' }}>
-                <table className="bp-dt">
-                  <thead><tr><th>Fecha</th><th className="l">Partido</th><th className="l">Mercado</th><th>Cuota</th><th>Resultado</th><th>Unidades</th><th /></tr></thead>
-                  <tbody>{tableRows.map(i => (
-                    <tr key={i.f.id}>
-                      <td>{shortDate(i.f.date)}</td>
-                      <td className="l">{i.f.home_team.name} vs {i.f.away_team.name}<br /><small className="bp-muted">{i.f.competition} · 1T {i.f.halftime?.home ?? '—'}-{i.f.halftime?.away ?? '—'} · FT {i.f.goals.home ?? '—'}-{i.f.goals.away ?? '—'}</small></td>
-                      <td className="l">{i.marketLabel}</td>
-                      <td>{i.f.pick?.odd ? odd(i.f.pick.odd) : '—'}</td>
-                      <td><span className={`bp-res ${i.outcome === 'won' ? 'w' : i.outcome === 'lost' ? 'l' : 'd'}`}>{i.outcome === 'won' ? 'Ganada' : i.outcome === 'lost' ? 'Perdida' : i.outcome === 'noalert' ? 'Sin cuota' : i.outcome === 'void' ? 'Nulo' : 'Pendiente'}</span></td>
-                      <td className={i.units > 0 ? 'ok' : i.units < 0 ? 'ko' : 'bp-muted'}>{i.units ? `${sign(i.units)}U` : '—'}</td>
-                      <td><button type="button" className="bp-linkbtn" aria-label="Quitar" onClick={() => toggleFavFixture(i.f)}>🗑</button></td>
-                    </tr>
-                  ))}</tbody>
-                </table>
-                {!tableRows.length && <p className="bp-note">Sin partidos en este período. Tocá «Actualizar resultados» para traer los marcadores finales.</p>}
-              </div>
-            </div>
-            <div className="bp-box"><h4>Por estrategia</h4>
-              <table className="bp-dt"><thead><tr><th className="l">Estrategia</th><th>Apuestas</th><th>Acierto</th><th>Yield</th></tr></thead>
-                <tbody>{strategies.map(st => { const x = sum(ranged.filter(i => i.strategy === st)); return (
-                  <tr key={st}><td className="l">{st}</td><td>{x.settled}</td><td>{x.rate == null ? '—' : `${Math.round(x.rate * 100)}%`}</td><td className={(x.yieldPct ?? 0) >= 0 ? 'ok' : 'ko'}>{x.yieldPct == null ? '—' : `${sign(x.yieldPct, 1)}%`}</td></tr>
-                ); })}</tbody></table>
-              <p className="bp-note">La estrategia es el perfil activo al guardar el favorito. Cada favorito cuenta como 1U a la cuota guardada; sin cuota no suma ni resta.</p>
+          <div className="bp-row between" style={{ flexWrap: 'wrap', marginTop: 12 }}><h4 style={{ margin: 0 }}>Partidos</h4>
+            <div className="bp-row" style={{ flexWrap: 'wrap' }}>
+              {([['all', 'Todos'], ['won', 'Ganadas'], ['lost', 'Perdidas'], ['noalert', 'Sin cuota'], ['void', 'Nulos']] as const).map(([id, l]) => (
+                <button type="button" key={id} className={`bp-pill xs ${filter === id ? 'on' : ''}`} onClick={() => setFilter(id)}>{l}</button>
+              ))}
             </div>
           </div>
+          {tableRows.length
+            ? <FavTable key={`${range}-${strategy}-${filter}`} items={tableRows.map(i => i.f)} version={version} result={f => <Result i={items.find(i => i.f === f)!} />} />
+            : <p className="bp-note">Sin partidos en este período. Tocá «Actualizar» para traer los marcadores finales.</p>}
+            <div className="bp-box"><h4>Por estrategia</h4>
+              <table className="bp-dt"><thead><tr><th className="l">Estrategia</th><th>Apuestas</th><th>Acierto</th><th>Yield</th></tr></thead>
+                <tbody>{strategies.map(st => { const x = sum(ranged.filter(i => i.strategies.includes(st))); return (
+                  <tr key={st}><td className="l">{st}</td><td>{x.settled}</td><td>{x.rate == null ? '—' : `${Math.round(x.rate * 100)}%`}</td><td className={(x.yieldPct ?? 0) >= 0 ? 'ok' : 'ko'}>{x.yieldPct == null ? '—' : `${sign(x.yieldPct, 1)}%`}</td></tr>
+                ); })}</tbody></table>
+              <p className="bp-note">Un partido seleccionado con varias estrategias cuenta en cada una, y una sola vez en «Todas». Cada favorito cuenta como 1U a la cuota guardada; sin cuota no suma ni resta.</p>
+            </div>
         </>
       )}
 
@@ -215,6 +244,12 @@ export function Favorites({ vip = false }: { vip?: boolean } = {}) {
       ) : <p className="bp-note">Sin equipos favoritos. Se agregan desde el Explorador.</p>)}
     </div>
   );
+}
+
+const RESULTS: Record<Outcome, [string, string]> = { won: ['w', 'Ganada'], lost: ['l', 'Perdida'], noalert: ['d', 'Sin cuota'], void: ['d', 'Nulo'], pending: ['d', 'Pendiente'] };
+function Result({ i }: { i: Item }) {
+  const [cls, label] = RESULTS[i.outcome];
+  return <span className="bp-fav-result"><span className={`bp-res ${cls}`}>{label}</span>{i.units ? <b className={i.units > 0 ? 'ok' : 'ko'}>{i.units > 0 ? '+' : ''}{i.units.toFixed(2)}U</b> : null}</span>;
 }
 
 function Curve({ values }: { values: number[] }) {

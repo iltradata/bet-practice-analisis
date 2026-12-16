@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { STUDIO_FORMAT, validateStudioBackup } from './backup';
 import { MARKET_BY_ID, buildLeagueIndexes, currentStreak, leagueIndex, type HistMatch } from './engine';
 import { STANDARD_CRITERIA, STREAK_BY_ID, compareSources, competitionAudit, competitionSeasons, criteriaFor, streakOf } from './prematch';
-import { ScannerView, competitionLabel, panelReducer, scannerStatus } from './pages/ScannerPanel';
+import { SCANNER_FETCH_ERROR, ScannerView, competitionLabel, panelReducer, scannerStatus } from './pages/ScannerPanel';
 import type { RealAnalysis } from '../realApi';
 import type { StudioFixture } from './data';
 
@@ -133,8 +133,8 @@ describe('panel ESCÁNER', () => {
     for (const i of analysis.indicators) expect(html).toContain(i.label);
     expect(html).toContain('71%');
     expect(html).toContain('TODAS LAS COMPETICIONES');
-    expect(html).toContain('SOLO COPA DEL REY');
-    expect(html).not.toContain('SOLO LIGA');
+    expect(html).toContain('MISMA COMP. · COPA DEL REY');
+    expect(html).not.toContain('MISMA COMP. · LIGA');
     expect(html).toContain('Muestra incompleta'); // H2H 7 de 10
     expect(html).toContain('amistoso'); // auditoría A
   });
@@ -142,16 +142,23 @@ describe('panel ESCÁNER', () => {
     expect(scannerStatus(null).cls).toBe('none');
     expect(scannerStatus(analysis).cls).toBe('partial');
     expect(scannerStatus({ ...analysis, data_status: 'unavailable', descriptive_average: null }).cls).toBe('err');
+    // Tooltip del punto según el estado real: nunca «completos» si la muestra es parcial.
+    expect(scannerStatus(null).tip).toBe('Análisis todavía no consultado.');
+    expect(scannerStatus({ ...analysis, data_status: 'available' }).tip).toBe('Análisis del Escáner disponible con datos completos.');
+    expect(scannerStatus(analysis).tip).toBe('Análisis disponible con muestra parcial. Algunos datos están incompletos.');
+    expect(scannerStatus({ ...analysis, data_status: 'historical_reference_only' }).cls).toBe('partial');
+    expect(scannerStatus({ ...analysis, data_status: 'historical_reference_only' }).tip).not.toContain('completos.');
+    expect(SCANNER_FETCH_ERROR).toMatchObject({ cls: 'err', tip: 'No se pudo recuperar el análisis del Escáner.' });
     const html = renderToStaticMarkup(
       <ScannerView fx={fx} analysis={{ ...analysis, indicators: [], descriptive_average: null, data_status: 'unavailable', audit: undefined }} stats={null}
         competition={{ name: 'LaLiga', seasons: [2026, 2025], market: htMarket, result: null, index: new Map(), t: 0, homeId: 7, awayId: 9 }} />,
     );
-    expect(html).toContain('SOLO LALIGA');
+    expect(html).toContain('MISMA COMP. · LALIGA');
     expect(html).toContain('—');
   });
   it('etiqueta dinámica por competición', () => {
-    expect(competitionLabel('Premier League')).toBe('SOLO PREMIER LEAGUE');
-    expect(competitionLabel('FA Cup')).toBe('SOLO FA CUP');
+    expect(competitionLabel('Premier League')).toBe('MISMA COMP. · PREMIER LEAGUE');
+    expect(competitionLabel('FA Cup')).toBe('MISMA COMP. · FA CUP');
   });
   it('compara tramo a tramo las dos fuentes sin mezclarlas', () => {
     const idx = leagueIndex(buildLeagueIndexes(Array.from({ length: 10 }, (_, i) => m(i, 7, 30 + i, [1, 0], { season: 2026 }))), 140);

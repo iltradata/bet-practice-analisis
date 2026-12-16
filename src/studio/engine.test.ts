@@ -54,7 +54,7 @@ describe('muestras sin mirar el futuro', () => {
   });
 });
 
-describe('estimación de cuota real', () => {
+describe('estimación de cuota justa (prob. estimada = 1 / cuota justa)', () => {
   it('promedia la frecuencia de ambos equipos y calcula 1/p', () => {
     const est = estimate(index, { homeId: 1, awayId: 2, t: Date.parse('2025-09-05T18:00:00Z'), season: 2025 },
       { id: 'p', name: 'p', sample: 'current', homeAs: 'both', awayAs: 'both', minSample: 1 }, over25);

@@ -177,14 +177,14 @@ export function ProfilePage(props: ProfilePageProps) {
       )}
 
       <div className="profile-tabs">
-        {['Cuota real', 'PPG', 'Estadísticas', 'Rachas', 'Favoritos', 'Respaldo'].map(t => (
+        {['Cuota justa', 'PPG', 'Estadísticas', 'Rachas', 'Favoritos', 'Respaldo'].map(t => (
           <button type="button" className={profileTab === t ? 'chosen' : ''} key={t} onClick={() => setProfileTab(t)}>
             {t === 'Respaldo' ? 'Datos y respaldo' : t}
           </button>
         ))}
       </div>
 
-      {profileTab === 'Cuota real' && (
+      {profileTab === 'Cuota justa' && (
         <div className="form-grid">
           <label>
             Muestra
@@ -479,7 +479,7 @@ export function ProfilePage(props: ProfilePageProps) {
             <div>
               <b>Importar historial propio (CSV o JSON)</b>
               <span>
-                Carga partidos históricos propios para calcular cuotas reales sin usar API externa. Activos: {historyCount} registros.
+                Carga partidos históricos propios para calcular cuotas justas sin usar API externa. Activos: {historyCount} registros.
               </span>
               <div className="preset-actions">
                 <label className="btn secondary backup-picker">

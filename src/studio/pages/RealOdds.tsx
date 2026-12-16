@@ -23,7 +23,7 @@ export function RealOdds() {
   return (
     <div className="st-page st-split">
       <aside className="st-card st-profiles">
-        <div className="st-row between"><h3>Perfiles de Cuota Real</h3>
+        <div className="st-row between"><h3>Perfiles de Cuota Justa</h3>
           <button type="button" className="st-btn ghost sm" onClick={() => setEditing({ ...DEFAULT_PROFILE, id: uid(), name: 'Nuevo perfil' })}><Plus size={13} /> Nuevo</button></div>
         <ul className="st-list">
           {profiles.map(p => (
@@ -33,7 +33,7 @@ export function RealOdds() {
             </li>
           ))}
         </ul>
-        <p className="st-hint">La cuota real es 1 / probabilidad, donde la probabilidad es la media de la frecuencia del mercado en la muestra del local y en la del visitante. Solo se usan partidos finalizados anteriores al encuentro.</p>
+        <p className="st-hint">La cuota justa es 1 / probabilidad, donde la probabilidad es la media de la frecuencia del mercado en la muestra del local y en la del visitante. Solo se usan partidos finalizados anteriores al encuentro.</p>
       </aside>
 
       <section className="st-card">
@@ -98,7 +98,7 @@ function Preview({ profile }: { profile: RealOddsProfile }) {
       {fixture && hist.pending > 0 && <Loading label="Cargando muestras…" />}
       {fixture && a?.ready && (
         <table className="st-dtable">
-          <thead><tr><th>Mercado</th><th>Local</th><th>Visitante</th><th>Probabilidad</th><th>Cuota real</th></tr></thead>
+          <thead><tr><th>Mercado</th><th>Local</th><th>Visitante</th><th>Probabilidad</th><th>Cuota justa</th></tr></thead>
           <tbody>{MARKETS.map(m => {
             const e = a.estimates.get(m.id);
             return <tr key={m.id}><td>{m.label}</td><td>{pct(e?.home.rate)} <small>{e?.home.hits}/{e?.home.n}</small></td><td>{pct(e?.away.rate)} <small>{e?.away.hits}/{e?.away.n}</small></td>
