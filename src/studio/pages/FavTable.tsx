@@ -142,7 +142,7 @@ export function FavTable({ items, version, result }: { items: StudioFixture[]; v
               index: indexFor(pf), t: Date.parse(pf.date), homeId: pf.home_team.id ?? -1, awayId: pf.away_team.id ?? -1 }} />
         </BpModal>
       )}
-      {modal?.kind === 'matches' && <MatchesModal fx={modal.f} index={indexFor(modal.f)} markets={[DEFAULT_MARKET]} onClose={() => setModal(null)} profileSample={profile} />}
+      {modal?.kind === 'matches' && <MatchesModal fx={modal.f} index={indexFor(modal.f)} markets={[DEFAULT_MARKET]} onClose={() => setModal(null)} profileSample={profile} seasonCount={historyKeys([modal.f], mode, kindOf).length} />}
       {modal?.kind === 'sample' && <SampleModal fx={modal.f} index={indexFor(modal.f)} markets={[DEFAULT_MARKET]} onClose={() => setModal(null)} />}
       {modal?.kind === 'comp' && <CompModal fx={modal.f} crit={rows.get(modal.f.id)?.crit ?? null} seasons={competitionSeasons(modal.f.league_season ?? 0, kindOf(modal.f.league_id))} onClose={() => setModal(null)} />}
       {modal?.kind === 'origin' && <OriginModal f={modal.f} onClose={() => setModal(null)} />}

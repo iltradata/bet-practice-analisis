@@ -53,6 +53,9 @@
 /* «¿Qué partidos usa?»: botón fijo a la derecha; la explicación ocupa la fila siguiente */
 .studio .bp-help-btn{margin-left:auto;padding:4px 0;border:0;background:none;font:inherit;font-size:11.5px;font-weight:500;color:var(--muted);cursor:pointer}.studio .bp-help-btn:hover{color:var(--text)}
 .studio .bp-help{flex:0 0 100%;margin:0;border:0;background:none}.studio .bp-help[hidden]{display:none}
+.studio .bp-help .grp th{padding-top:12px;color:var(--accent);font-weight:600}.studio .bp-help em{font-style:normal;color:var(--text)}
+/* Siete tarjetas del ESCÁNER: la barra va al pie, así queda a la misma altura aunque un texto ocupe más líneas */
+.studio .bp-sc-ind>.bp-sc-bar{margin-top:auto}
 html:has(.bp-help-btn){overflow-y:scroll} /* si al abrir hiciera falta la barra de desplazamiento, ya está y no corre el botón */
 .studio .bp-content>.bp-note{margin:-6px 0 12px;padding:0 var(--pad);font-size:11px}
 .studio .bp-content>:is(.bp-warn,.bp-applied,.bp-dayban){margin:0 var(--pad) 12px}
@@ -66,9 +69,9 @@ html:has(.bp-help-btn){overflow-y:scroll} /* si al abrir hiciera falta la barra 
 .studio .bp-side :is(select,input:not([type=checkbox]),.bp-pill,.bp-addfilters){border-radius:5px}
 /* «Ordenar»: con la columna angosta, letra apenas menor y flecha propia para leer completo el orden elegido; mismo ancho y alto */
 @media(min-width:1101px) and (max-width:1699px){
-  .studio .bp-side select[aria-label="Ordenar"]{appearance:none;height:29px;padding:5px 14px 5px 6px;font-size:11px;font-weight:600;letter-spacing:-.2px;background:#080808 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='6' fill='none' stroke='%23fff' stroke-width='1.6'%3E%3Cpath d='m1 1 3 3 3-3'/%3E%3C/svg%3E") no-repeat right 4px center}
+  .studio .bp-side :is(select[aria-label="Ordenar"],.bp-universe select){appearance:none;height:29px;padding:5px 14px 5px 6px;font-size:11px;font-weight:600;letter-spacing:-.2px;background:#080808 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='6' fill='none' stroke='%23fff' stroke-width='1.6'%3E%3Cpath d='m1 1 3 3 3-3'/%3E%3C/svg%3E") no-repeat right 4px center}
 }
-@media(min-width:1400px) and (max-width:1699px){.studio .bp-side select[aria-label="Ordenar"]{padding:5px 19px 5px 9px;background-position:right 7px center}}
+@media(min-width:1400px) and (max-width:1699px){.studio .bp-side :is(select[aria-label="Ordenar"],.bp-universe select){padding:5px 19px 5px 9px;background-position:right 7px center}}
 
 /* ---------- tabla: una grilla continua ---------- */
 .studio .bp-content,.studio .bp-favs{--card-w:minmax(300px,3.55fr);--w-mk:188px;--w-g:96px;--w-s:116px;--w-c:248px;--cx:14px;--f-mk:1.8fr;--f-g:1.02fr;--f-s:1.2fr;--f-c:2.2fr}

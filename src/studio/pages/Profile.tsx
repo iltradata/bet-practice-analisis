@@ -79,7 +79,7 @@ export function Profile() {
           <input value={newName} onChange={e => setNewName(e.target.value)} placeholder="Nombre del perfil nuevo" style={{ flex: 1, minWidth: 0 }} />
           <button type="button" className="bp-pill sm" disabled={!newName.trim()} onClick={create}>Crear</button>
         </div>
-        <h3 style={{ marginTop: 18 }}>Presets</h3>
+        <h3 style={{ marginTop: 18 }}>Estrategias</h3>
         <PresetManager presets={presets} savePresets={savePresets} currentId={settings.activePresetId ?? ''}
           onLoad={p => updateSettings({ activePresetId: p.id })} />
         <p className="bp-note">7 CRITERIOS y RACHA SIN GOL HT 2+ vienen predeterminados. Los filtros y rangos se editan y guardan desde <button type="button" className="bp-a" onClick={() => go('prepartido')}>1 GOL PRIMER TIEMPO</button> → Filtros → Guardar cambios.</p>

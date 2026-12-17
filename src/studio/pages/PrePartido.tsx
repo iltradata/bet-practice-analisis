@@ -8,8 +8,8 @@ import { METHODOLOGY, archiveCompetition, prefetchOdds, type CompetitionSnapshot
 import { parseUsage, refreshUsage } from '../usage';
 import { planDay, runDay, splitDay, summarize, withHistories, type CompetitionKind, type DayPlan, type DayProgress, type DayWork } from '../dayAnalysis';
 import {
-  MARKETS, MARKET_BY_ID, MARKET_GROUPS, SAMPLE_LABELS, buildLeagueIndexes, estimate, leagueIndex, orient, ppg, seasonsFor, teamSample,
-  type HistMatch, type MarketEstimate, type RealOddsProfile, type SampleMode, type TeamIndex,
+  MARKETS, MARKET_BY_ID, MARKET_GROUPS, SAMPLE_LABELS, VENUE_LABELS, buildLeagueIndexes, estimate, leagueIndex, orient, ppg, seasonsFor, teamSample,
+  type HistMatch, type MarketEstimate, type RealOddsProfile, type SampleMode, type TeamIndex, type VenueSel,
 } from '../engine';
 import {
   STAT_BY_ID, STREAK_BY_ID, criteriaFor, marketOrDefault, statFor, statLevel, streakFor, streakInCompetition, htOverLastN,
@@ -448,7 +448,7 @@ export function PrePartido({ route }: { route: Route }) {
     setFilters(stateOf(p));
     setLeagues(p.leagues ?? []); setPresetId(p.id); setApplied(false);
     if (settings.activePresetId !== p.id) updateSettings({ activePresetId: p.id });
-    if (!quiet) notify(`Preset «${p.name}» cargado`);
+    if (!quiet) notify(`Estrategia «${p.name}» cargada`);
   }, [settings.activePresetId, updateSettings, notify]);
   // Al abrir: el último preset usado (o el privado, si la sesión lo tiene), tal como está guardado.
   const restored = useRef(false);
@@ -520,9 +520,9 @@ export function PrePartido({ route }: { route: Route }) {
             {SORT_OPTIONS.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
           </select>
         </Section>
-        <Section title="Preset" open count={undefined}>
+        <Section title="Estrategia" open count={undefined}>
           <PresetManager presets={presets} savePresets={savePresets} currentId={presetId} onLoad={p => applyPreset(p)} snapshot={snapshot} dirty={presetDirty} />
-          <label className="bp-note bp-universe" title="Misma competición: mismo league.id; liga = temporada actual + anterior; copa = actual + 4 anteriores; solo finalizados con HT válido.">Rachas y muestra HT por equipo
+          <label className="bp-note bp-universe" title="Las dos opciones usan solo la competición del partido. Ventana histórica del perfil: la ventana de rachas del perfil. 2 temporadas (5 en copas): liga = temporada actual + anterior; copa = actual + 4 anteriores. Solo finalizados con HT válido.">Rachas y muestra HT por equipo
             <select className="full" value={universe} onChange={e => setFilters(f => ({ ...f, universe: e.target.value as StreakUniverse }))} aria-label="Universo de las rachas">
               {(Object.keys(UNIVERSE_LABELS) as StreakUniverse[]).map(u => <option key={u} value={u}>{UNIVERSE_LABELS[u]}</option>)}
             </select>
@@ -530,10 +530,10 @@ export function PrePartido({ route }: { route: Route }) {
           <div className="bp-fgroup">
             <button type="button" className="bp-addfilters" onClick={() => setFiltersOpen(true)}>{filtersLabel(filters)}{active ? ' · APLICADOS' : ''}</button>
             <div className="bp-row wrap">
-              <button type="button" className="bp-pill sm on" disabled={!effective.length} onClick={() => setApplied(true)} title="Ejecuta los filtros del preset sobre los partidos de la fecha">Aplicar filtros</button>
+              <button type="button" className="bp-pill sm on" disabled={!effective.length} onClick={() => setApplied(true)} title="Ejecuta los filtros de la estrategia sobre los partidos de la fecha">Aplicar filtros</button>
               <button type="button" className="bp-pill sm" disabled={!applied} onClick={() => setApplied(false)}>Quitar filtros</button>
             </div>
-            {!effective.length && <p className="bp-note">El preset no tiene límites cargados: abrí «Filtros» para escribirlos.</p>}
+            {!effective.length && <p className="bp-note">La estrategia no tiene límites cargados: abrí «Filtros» para escribirlos.</p>}
           </div>
         </Section>
       </div>
@@ -588,7 +588,7 @@ export function PrePartido({ route }: { route: Route }) {
             <b>{list.length}</b> partidos <i>·</i> <b>{listLeagues}</b> ligas <span>de un total de {fx.items.length} partidos en {totalLeagues} ligas · perfil {user.name}</span>
             {fx.loading && <small> · cargando…</small>}{hist.pending > 0 && <small> · calculando {hist.pending} temporadas…</small>}
           </p>
-          <Help />
+          <Help profile={profile} user={user} universe={universe} />
           </div>
           {(fx.old || oldScans.length > 0 || hist.oldest) && (
             <p className="bp-note" role="status">
@@ -651,7 +651,7 @@ export function PrePartido({ route }: { route: Route }) {
           </BpModal>
         );
       })()}
-      {modal?.kind === 'matches' && <MatchesModal fx={modal.fx} index={indexFor(modal.fx)} markets={markets} onClose={() => setModal(null)} profileSample={profile} />}
+      {modal?.kind === 'matches' && <MatchesModal fx={modal.fx} index={indexFor(modal.fx)} markets={markets} onClose={() => setModal(null)} profileSample={profile} seasonCount={historyKeys([modal.fx], loadMode, kindOf).length} />}
       {modal?.kind === 'sample' && <SampleModal fx={modal.fx} index={indexFor(modal.fx)} markets={markets} onClose={() => setModal(null)} />}
       {modal?.kind === 'comp' && <CompModal fx={modal.fx} crit={rows.get(modal.fx.id)?.crit ?? null} seasons={competitionSeasons(modal.fx.league_season ?? 0, kindOf(modal.fx.league_id))} onClose={() => setModal(null)} />}
       {filtersOpen && (
@@ -749,24 +749,39 @@ export function Section({ title, count, open, children }: { title: string; count
   );
 }
 
+/** Ventana configurada en el perfil, en palabras («temporada actual + anterior»; si no son ambas condiciones, también cuáles). */
+const windowText = (w: { sample: SampleMode; homeAs: VenueSel; awayAs: VenueSel }) => SAMPLE_LABELS[w.sample].toLowerCase().replace(/^actual/, 'temporada actual')
+  + (w.homeAs === 'both' && w.awayAs === 'both' ? '' : ` (equipo local: ${VENUE_LABELS[w.homeAs]}; equipo visitante: ${VENUE_LABELS[w.awayAs]})`);
+
 /** El botón no forma parte del contenido que se abre: queda siempre en el mismo lugar y la explicación aparece debajo de la fila. */
-function Help() {
+function Help({ profile, user, universe }: { profile: RealOddsProfile; user: UserProfile; universe: StreakUniverse }) {
   const [open, setOpen] = useState(false);
   return (<>
     <button type="button" className="bp-help-btn" aria-expanded={open} aria-controls="bp-help" onClick={() => setOpen(v => !v)}>ⓘ ¿Qué partidos usa?</button>
     <div className="bp-help" id="bp-help" hidden={!open}>
+      <p>Siempre son partidos terminados antes del que se analiza. Todo sale de <b>la competición del partido</b>, sin mezclar liga y copa; la única excepción es el <b>ESCÁNER</b>, que usa todas las competiciones oficiales.</p>
       <table>
-        <thead><tr><th>Parte</th><th>Qué partidos</th></tr></thead>
         <tbody>
-          <tr><th>Cuota justa</th><td>Partidos finalizados de cada equipo en esa liga según el perfil (p. ej. temporada actual + anterior; como local, visitante o ambos). Un cruce directo que aparece en las dos muestras cuenta una vez. Cuota justa = partidos únicos / aciertos.</td></tr>
-          <tr><th>PPG</th><td>Puntos por partido en la temporada actual de la liga (ambas condiciones o local/visitante según el perfil).</td></tr>
-          <tr><th>Estadísticas y rachas</th><td>Muestra del perfil de estadísticas o de rachas. La racha es la actual; entre paréntesis, la máxima de la muestra.</td></tr>
-          <tr><th>Criterios · solo liga</th><td>Siete tramos como el Escáner (local últ. 20, local en casa últ. 10, local últ. 6, lo mismo del visitante y H2H últ. 10) pero solo con partidos de esa liga ya descargados (sin consultas extra).</td></tr>
-          <tr><th>Escáner · todas las competiciones</th><td>Resultado del motor original del Escáner (Más de 0,5 goles al descanso): siete frecuencias equiponderadas, todas las competiciones oficiales sin amistosos, H2H de los últimos 10 válidos. Tocá ESCÁNER en la fila para abrir sus tarjetas.</td></tr>
-          <tr><th>Solo competición</th><td>Los mismos siete tramos pero solo con partidos de la competición exacta del encuentro (league.id) en la temporada actual y la anterior. Liga y copa nunca se mezclan.</td></tr>
+          <tr className="grp"><th colSpan={2}>Ventana histórica del perfil</th></tr>
+          <tr><th>Cuota justa y Prob. estimada</th><td>Partidos con marcador al descanso de los dos equipos. {profile.method === 'pooled'
+            ? 'Si se enfrentaron entre sí, ese partido cuenta una sola vez. Cuota justa = partidos ÷ partidos con gol en el 1T; la probabilidad es la cuenta inversa.'
+            : 'La probabilidad es la media de la frecuencia de cada equipo; cuota justa = 1 ÷ probabilidad.'} Con menos de {profile.minSample} partidos de un equipo dice «pocos datos». <em>Ventana actual: {windowText(profile)}.</em></td></tr>
+          <tr><th>Goles tot. y Goles 1T</th><td>Promedio de goles por partido de cada equipo (L y V); Ø es la media de los dos. Goles tot. usa el resultado a los 90 minutos, aunque falte el del descanso; Goles 1T necesita el marcador al descanso. <em>Ventana actual: {windowText(user.stats)}.</em></td></tr>
+
+          <tr className="grp"><th colSpan={2}>Selector «Rachas y muestra HT por equipo»</th></tr>
+          <tr><th>Las dos opciones</th><td>Ambas usan solo la competición del partido; cambia cuántas temporadas miran. <b>{UNIVERSE_LABELS.profile}</b>: lo que diga el perfil para las rachas, igual en liga y en copa; hoy, {windowText(user.streaks)}. <b>{UNIVERSE_LABELS.competition}</b>: no depende del perfil; en ligas, la temporada actual y la anterior; en copas, la actual y las 4 anteriores. <em>Elegida ahora: {UNIVERSE_LABELS[universe]}.</em></td></tr>
+          <tr><th>HT Over 0,5 y HT Under 0,5</th><td>Racha actual de cada equipo y, entre paréntesis, la más larga de esa muestra. Un partido sin marcador al descanso no suma ni corta la racha.</td></tr>
+          <tr><th>HT válidos</th><td>Cuántos partidos con marcador al descanso tiene cada equipo en esa muestra, contados por separado. Dice «Muestra insuficiente» solo si la estrategia tiene cargado un mínimo de partidos por equipo y alguno no llega, aunque los filtros no estén aplicados.</td></tr>
+
+          <tr className="grp"><th colSpan={2}>Temporadas fijas de esta competición</th></tr>
+          <tr><th>Número junto a cada equipo (ej. 8/10)</th><td>Partidos con gol en el 1T entre sus últimos 10 con marcador al descanso. Liga: temporada actual y anterior. Copa: actual y 4 anteriores. No cambia con el selector ni con el perfil.</td></tr>
+          <tr><th>MISMA COMP.</th><td>Los siete tramos del Escáner, solo con esta competición y esas mismas temporadas, enfrentamientos directos incluidos. El porcentaje es el promedio de los tramos con datos. Puntos: ● llega al mínimo del tramo, ○ no llega, ◌ pocos partidos.</td></tr>
+
+          <tr className="grp"><th colSpan={2}>Todas las competiciones oficiales</th></tr>
+          <tr><th>ESCÁNER</th><td>Siete frecuencias de gol en el 1T, sin amistosos: últimos 20, últimos 10 en casa y últimos 6 del local; últimos 20, últimos 10 fuera y últimos 6 del visitante; y últimos 10 enfrentamientos directos. Si faltan partidos, busca en temporadas anteriores. El porcentaje es el promedio de las que tienen datos. No cambia con la estrategia, el selector ni el perfil.</td></tr>
         </tbody>
       </table>
-      <p>Solo partidos terminados antes del que se analiza. Si falta el marcador al descanso, ese partido no cuenta. Un equipo ascendido tiene menos partidos en la muestra.</p>
+      <p>Un partido sin marcador al descanso nunca se completa ni se estima: queda fuera de todo cálculo del 1T. Un equipo recién ascendido tiene menos partidos en su liga actual; solo el ESCÁNER cuenta los de la categoría anterior.</p>
     </div>
   </>);
 }
@@ -1004,12 +1019,12 @@ function sameSample(n: Row['htN'], universe: StreakUniverse, e: MarketEstimate |
 function htSampleHelp(n: { home: number; away: number }, universe: StreakUniverse, min: number | null, e?: MarketEstimate): string {
   const same = sameSample(n, universe, e);
   return `HT válidos: partidos con marcador HT de cada equipo, contados por separado (un enfrentamiento entre ambos cuenta para los dos).`
-    + (same ? ` Mismo período que la cuota justa; esta descuenta los partidos compartidos.` : ` Universo: ${universe === 'competition' ? 'misma competición' : 'período de rachas del perfil'} (puede diferir del de la cuota justa).`)
+    + (same ? ` Mismo período que la cuota justa; esta descuenta los partidos compartidos.` : ` Muestra: solo esta competición, ${universe === 'competition' ? 'temporada actual y anterior en ligas, actual y 4 anteriores en copas' : 'en la ventana de rachas del perfil'} (puede diferir de la muestra de la cuota justa).`)
     + (min != null ? ` Mínimo por equipo: ${min}.` : '');
 }
 /** HT Over 0,5 del equipo en sus últimos 10 partidos válidos de la misma competición (frecuencia histórica). */
 function HtFormBadge({ v, ready }: { v: HtForm | undefined; ready: boolean }) {
-  const help = 'HT Over 0,5: partidos con al menos un gol en el primer tiempo dentro de los últimos 10 encuentros válidos de esta competición. Liga: temporada actual y anterior. Copa: temporadas correspondientes al criterio de esa competición. Solo partidos finalizados con HT válido. Un 0-0 cuenta como fallo. Es una frecuencia histórica, no una probabilidad futura.\n\nNo es el % ESCÁNER (todas las competiciones, siete frecuencias), ni el % MISMA COMP. (siete tramos de esta competición), ni la Prob. estimada (1 / cuota justa).';
+  const help = 'HT Over 0,5: partidos con al menos un gol en el primer tiempo dentro de los últimos 10 encuentros válidos de esta competición. Liga: temporada actual y anterior. Copa: temporada actual y las 4 anteriores. Solo partidos finalizados con HT válido. Un 0-0 cuenta como fallo. Es una frecuencia histórica, no una probabilidad futura.\n\nNo es el % ESCÁNER (todas las competiciones, siete frecuencias), ni el % MISMA COMP. (siete tramos de esta competición), ni la Prob. estimada (1 / cuota justa).';
   if (!ready) return <b className="bp-htf na" title={help}>—</b>;
   if (!v || !v.n) return <b className="bp-htf na" title={`${help}\n\nMuestra utilizada: 0/10 partidos válidos.`}>No disponible</b>;
   const rate = v.hits / v.n;
@@ -1078,7 +1093,7 @@ function MarketSelect({ markets, value, onChange }: { markets: string[]; value: 
   );
 }
 
-export function MatchesModal({ fx, index, markets, onClose, profileSample }: { fx: StudioFixture; index: TeamIndex; markets: string[]; onClose: () => void; profileSample: { sample: SampleMode; homeAs: 'home' | 'away' | 'both'; awayAs: 'home' | 'away' | 'both' } }) {
+export function MatchesModal({ fx, index, markets, onClose, profileSample, seasonCount }: { fx: StudioFixture; index: TeamIndex; markets: string[]; onClose: () => void; /** Temporadas que se cargan para esta competición: solo se informa, no filtra la lista. */ seasonCount: number; profileSample: { sample: SampleMode; homeAs: 'home' | 'away' | 'both'; awayAs: 'home' | 'away' | 'both' } }) {
   const [who, setWho] = useState<'home' | 'away' | 'h2h'>('home');
   const [marketId, setMarketId] = useState(markets[0] ?? 'ht_over05');
   const [lastN, setLastN] = useState(20);
@@ -1111,7 +1126,7 @@ export function MatchesModal({ fx, index, markets, onClose, profileSample }: { f
       </div>
       <div className="bp-row" style={{ margin: '8px 0' }}>
         <button type="button" className="bp-pill sm on">Solo {fx.competition}</button>
-        <span className="bp-note">Partidos de esta liga ya descargados (temporada actual y anterior).</span>
+        <span className="bp-note">Partidos de esta competición ya descargados y anteriores a este: temporada actual y {seasonCount === 2 ? 'la anterior' : `las ${seasonCount - 1} anteriores`}.</span>
       </div>
       <p style={{ fontSize: 13, margin: '4px 0 8px' }}><b>{market.label}: {hits} de {valid} partidos ({valid ? Math.round(hits / valid * 100) : 0}%)</b> <small className="bp-muted">· ● = partido usado en la cuota justa</small></p>
       <div style={{ overflowX: 'auto' }}>
@@ -1135,7 +1150,7 @@ export function MatchesModal({ fx, index, markets, onClose, profileSample }: { f
             );
           })}</tbody>
         </table>
-        {!rows.length && <p className="bp-note">Sin partidos anteriores en los datos de la liga.</p>}
+        {!rows.length && <p className="bp-note">Sin partidos anteriores en los datos de la competición.</p>}
       </div>
     </BpModal>
   );
@@ -1265,30 +1280,30 @@ export function PresetManager({ presets, savePresets, currentId, onLoad, snapsho
     if (!cur || !snapshot) return;
     const s = snapshot();
     savePresets(presets.map(p => (p.id === cur.id ? withState(p, s.filters, s) : p)));
-    notify(`Preset «${cur.name}» actualizado`);
+    notify(`Estrategia «${cur.name}» actualizada`);
   }
   function saveAs() {
     if (!nm || !snapshot) return;
-    if (clash(nm)) { notify(`Ya existe un preset «${nm}».`, 'error'); return; }
+    if (clash(nm)) { notify(`Ya existe una estrategia «${nm}».`, 'error'); return; }
     const s = snapshot();
     const base = { ...(cur ?? blankPreset('', nm)), id: uid(), name: nm, builtin: false, role: undefined, private: copyMark(cur), createdAt: new Date().toISOString() };
-    add(withState(base, s.filters, s), `Preset «${nm}» creado`);
+    add(withState(base, s.filters, s), `Estrategia «${nm}» creada`);
   }
   function create() {
     if (!nm) return;
-    if (clash(nm)) { notify(`Ya existe un preset «${nm}».`, 'error'); return; }
-    add(blankPreset(uid(), nm), `Preset «${nm}» creado (sin filtros activos)`);
+    if (clash(nm)) { notify(`Ya existe una estrategia «${nm}».`, 'error'); return; }
+    add(blankPreset(uid(), nm), `Estrategia «${nm}» creada (sin filtros activos)`);
   }
   function rename() {
     if (!cur || !nm) return;
-    if (clash(nm, cur.id)) { notify(`Ya existe un preset «${nm}».`, 'error'); return; }
-    savePresets(presets.map(p => (p.id === cur.id ? { ...p, name: nm } : p))); setName(''); notify(`Preset renombrado a «${nm}»`);
+    if (clash(nm, cur.id)) { notify(`Ya existe una estrategia «${nm}».`, 'error'); return; }
+    savePresets(presets.map(p => (p.id === cur.id ? { ...p, name: nm } : p))); setName(''); notify(`Estrategia renombrada a «${nm}»`);
   }
   function duplicate() {
     if (!cur) return;
     let n = `${cur.name} (copia)`; let i = 2;
     while (clash(n)) n = `${cur.name} (copia ${i++})`;
-    add({ ...cur, id: uid(), name: n, builtin: false, role: undefined, private: copyMark(cur), createdAt: new Date().toISOString() }, `Preset «${n}» creado`);
+    add({ ...cur, id: uid(), name: n, builtin: false, role: undefined, private: copyMark(cur), createdAt: new Date().toISOString() }, `Estrategia «${n}» creada`);
   }
   function remove() {
     if (!cur || fixed) return;
@@ -1297,12 +1312,12 @@ export function PresetManager({ presets, savePresets, currentId, onLoad, snapsho
     savePresets(rest); setConfirmDel(false);
     const next = visiblePresets(rest)[0];
     if (next) onLoad(next);
-    notify(`Preset «${cur.name}» eliminado`);
+    notify(`Estrategia «${cur.name}» eliminada`);
   }
   return (
     <div className="bp-presets">
-      <select className="full" value={cur?.id ?? ''} onChange={e => { const p = presets.find(x => x.id === e.target.value); if (p) { onLoad(p); setConfirmDel(false); } }} aria-label="Preset">
-        {!cur && <option value="">— sin preset —</option>}
+      <select className="full" value={cur?.id ?? ''} onChange={e => { const p = presets.find(x => x.id === e.target.value); if (p) { onLoad(p); setConfirmDel(false); } }} aria-label="Estrategia">
+        {!cur && <option value="">— sin estrategia —</option>}
         {ordered.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
       </select>
       {dirty && <p className="bp-note" style={{ margin: '4px 0' }}><b className="bp-dirty">Cambios sin guardar</b></p>}
@@ -1312,15 +1327,15 @@ export function PresetManager({ presets, savePresets, currentId, onLoad, snapsho
         </div>
       )}
       <details className="bp-padmin">
-        <summary>Administrar preset</summary>
+        <summary>Administrar estrategias</summary>
         {cur && <p className="bp-note" style={{ margin: '4px 0' }}>Guardado con {(cur.active ?? []).length} controles activos{cur.criteriaId === SEVEN_CRITERIA_ID ? ' · perfil de 7 criterios' : ''}</p>}
-        <input value={name} onChange={e => setName(e.target.value)} placeholder="Nombre" aria-label="Nombre del preset" />
+        <input value={name} onChange={e => setName(e.target.value)} placeholder="Nombre" aria-label="Nombre de la estrategia" />
         <div className="bp-row wrap">
           {snapshot && <button type="button" className="bp-pill sm" disabled={!nm} onClick={saveAs}>Guardar como nuevo</button>}
           <button type="button" className="bp-pill sm" disabled={!cur} onClick={duplicate}>Duplicar</button>
           <button type="button" className="bp-pill sm" disabled={!nm || !cur} onClick={rename}>Renombrar</button>
           <button type="button" className="bp-pill sm" disabled={!nm} onClick={create}>Crear vacío</button>
-          <button type="button" className="bp-pill sm" disabled={!cur || fixed} onClick={remove} title={fixed ? 'Los presets iniciales no se eliminan' : 'Eliminar preset'}>{confirmDel ? '¿Eliminar? Sí' : 'Eliminar'}</button>
+          <button type="button" className="bp-pill sm" disabled={!cur || fixed} onClick={remove} title={fixed ? 'Las estrategias iniciales no se eliminan' : 'Eliminar estrategia'}>{confirmDel ? '¿Eliminar? Sí' : 'Eliminar'}</button>
         </div>
       </details>
     </div>

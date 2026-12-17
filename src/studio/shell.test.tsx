@@ -40,11 +40,11 @@ describe('barra superior y panel lateral', () => {
   it('el bloque Perfil solo aparece con dos perfiles o más', () => {
     expect(pageSource).toContain('{settings.userProfiles.length > 1 && <Section title="Perfil" open>');
   });
-  it('Preset: visibles el selector y Guardar cambios; el resto, dentro de Administrar preset', () => {
+  it('Estrategia: visibles el selector y Guardar cambios; el resto, dentro de Administrar estrategias', () => {
     const { presets } = seedPresets([]);
     const snapshot = () => ({ filters: EMPTY_FILTERS, sort: 'time' as const, book: 'best', hideNoOdds: false });
     const html = renderToStaticMarkup(<StudioProvider><PresetManager presets={presets} savePresets={() => {}} currentId={presets[0].id} onLoad={() => {}} snapshot={snapshot} dirty /></StudioProvider>);
-    const [outside, inside] = html.split('<summary>Administrar preset</summary>');
+    const [outside, inside] = html.split('<summary>Administrar estrategias</summary>');
     expect(outside).toContain('Guardar cambios');
     expect(outside).toContain('Cambios sin guardar');
     expect(outside).not.toContain('Duplicar');

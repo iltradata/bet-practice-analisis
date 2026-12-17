@@ -41,7 +41,7 @@ export const FILTER_GROUPS: FilterGroup[] = [
     { key: 'e:avg', label: 'Promedio descriptivo %', kind: 'range', hint: 'Promedio de las siete frecuencias del Escáner. Requiere el análisis del Escáner (ANALIZAR).' },
     { key: 'e:min', label: 'Criterio más bajo %', kind: 'range', hint: 'La menor de las siete frecuencias del Escáner con datos.' },
   ] },
-  { id: 'c', tab: 'Criterios', title: 'Solo competición (el % SOLO … de la tabla)', items: [
+  { id: 'c', tab: 'Criterios', title: 'Solo competición (el % MISMA COMP. de la tabla)', items: [
     { key: 'c:all', label: 'Cumple todos los criterios activos', kind: 'check' },
     { key: 'c:avg', label: 'Promedio descriptivo %', kind: 'range' },
     { key: 'c:min', label: 'Criterio más bajo %', kind: 'range' },
@@ -52,7 +52,7 @@ const KNOWN = new Set(ALL_FILTER_KEYS);
 
 /** Universo de las rachas: el período del perfil del usuario o la misma competición (liga: actual + anterior; copa: actual + 4 anteriores). */
 export type StreakUniverse = 'profile' | 'competition';
-export const UNIVERSE_LABELS: Record<StreakUniverse, string> = { profile: 'Período del perfil', competition: 'Misma competición' };
+export const UNIVERSE_LABELS: Record<StreakUniverse, string> = { profile: 'Ventana histórica del perfil', competition: '2 temporadas (5 en copas)' };
 export type FilterState = { active: string[]; ranges: Record<string, Range>; allCriteria: boolean; atMax: Record<string, AtMax>; universe?: StreakUniverse };
 export const EMPTY_FILTERS: FilterState = { active: [], ranges: {}, allCriteria: false, atMax: {} };
 

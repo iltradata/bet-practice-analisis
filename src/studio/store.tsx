@@ -166,7 +166,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       const server = await privateApi.load().catch(() => null);
       if (!server || s.saving || s.version !== version || (server.allowed && server.version === version)) return;
       showPrivate(server);
-      if (server.allowed) notify('Presets privados actualizados: se cambiaron desde otra sesión');
+      if (server.allowed) notify('Estrategias privadas actualizadas: se cambiaron desde otra sesión');
     };
     const run = () => void sync();
     const timer = window.setInterval(run, 45_000);
@@ -258,8 +258,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
             const server = await privateApi.load().catch(() => null);
             if (server) showPrivate(server);
             else setData(d => ({ ...d, presets: [...splitPresets(d.presets).open, ...was.held] }));
-            notify(e instanceof PresetChanged ? 'Otra sesión cambió los presets privados antes: se cargó esa versión y tu cambio no se guardó.'
-              : 'No se pudo guardar el preset en el servidor: no se cambió.', 'error');
+            notify(e instanceof PresetChanged ? 'Otra sesión cambió las estrategias privadas antes: se cargó esa versión y tu cambio no se guardó.'
+              : 'No se pudo guardar la estrategia en el servidor: no se cambió.', 'error');
           });
         }
       },
