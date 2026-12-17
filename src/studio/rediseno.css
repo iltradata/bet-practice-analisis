@@ -71,7 +71,7 @@ html:has(.bp-help-btn){overflow-y:scroll} /* si al abrir hiciera falta la barra 
 @media(min-width:1400px) and (max-width:1699px){.studio .bp-side select[aria-label="Ordenar"]{padding:5px 19px 5px 9px;background-position:right 7px center}}
 
 /* ---------- tabla: una grilla continua ---------- */
-.studio .bp-content,.studio .bp-favs{--card-w:minmax(300px,6fr);--w-mk:184px;--w-g:82px;--w-s:122px;--w-c:246px;--cx:14px}
+.studio .bp-content,.studio .bp-favs{--card-w:minmax(300px,3.55fr);--w-mk:188px;--w-g:96px;--w-s:116px;--w-c:248px;--cx:14px;--f-mk:1.8fr;--f-g:1.02fr;--f-s:1.2fr;--f-c:2.2fr}
 .studio .bp-table{border-top:1px solid var(--line)}
 .studio .bp-grid{column-gap:0;align-items:stretch}
 .studio .bp-head{padding:0;background:var(--bg);border-bottom:1px solid var(--line2)}
@@ -171,11 +171,11 @@ html:has(.bp-help-btn){overflow-y:scroll} /* si al abrir hiciera falta la barra 
 @media (min-width:1101px) and (max-width:1499px){
   .studio .bp-layout{grid-template-columns:248px minmax(0,1fr)}
   .studio{--pad:14px}
-  .studio .bp-content{--card-w:minmax(236px,6fr);--w-mk:172px;--w-g:68px;--w-s:102px;--w-c:214px;--cx:9px}
+  .studio .bp-content{--card-w:minmax(236px,3.1fr);--w-mk:170px;--w-g:80px;--w-s:100px;--w-c:212px;--cx:9px}
   .studio .bp-card{grid-template-columns:48px minmax(0,1fr) 18px;gap:8px}
   .studio .bp-team>span:not(.st-logo-ph){font-size:13px}
 }
-@media (min-width:1700px){.studio{--pad:28px}.studio .bp-layout{grid-template-columns:292px minmax(0,1fr)}.studio .bp-content{--card-w:minmax(400px,4fr);--w-c:310px;--w-mk:220px;--w-g:96px;--w-s:130px;--cx:20px}}
+@media (min-width:1700px){.studio{--pad:28px}.studio .bp-layout{grid-template-columns:292px minmax(0,1fr)}.studio .bp-content{--card-w:minmax(360px,5.3fr);--w-c:310px;--w-mk:220px;--w-g:112px;--w-s:138px;--cx:20px;--f-mk:2.25fr;--f-g:1.24fr;--f-s:1.46fr;--f-c:3.1fr}}
 @media (max-width:1100px){
   .studio{--pad:14px}
   .studio .bp-top{gap:14px}
@@ -184,7 +184,7 @@ html:has(.bp-help-btn){overflow-y:scroll} /* si al abrir hiciera falta la barra 
   .studio .bp-content{border-left:0}
   .studio .bp-side{padding:10px var(--pad);border-bottom:1px solid var(--line)}
   .studio .bp-side .bp-mobile-only{height:34px;border-radius:7px}
-  .studio .bp-content,.studio .bp-favs{--card-w:minmax(200px,6fr);--w-mk:164px;--w-g:62px;--w-s:98px;--w-c:202px;--cx:7px}
+  .studio .bp-content,.studio .bp-favs{--card-w:minmax(200px,2.75fr);--w-mk:162px;--w-g:80px;--w-s:98px;--w-c:203px;--cx:7px;--f-mk:1.75fr;--f-g:.95fr;--f-s:1.08fr;--f-c:2fr}
   .studio .bp-card{grid-template-columns:44px minmax(0,1fr) 18px;gap:7px;padding-left:10px}
   .studio .bp-time,.studio .bp-time.fin,.studio .bp-time.live{font-size:13px}
   .studio .bp-team{gap:7px}.studio .bp-team img,.studio .bp-team .st-logo,.studio .bp-team .st-logo-ph{width:18px!important;height:18px!important}
@@ -205,9 +205,9 @@ html:has(.bp-help-btn){overflow-y:scroll} /* si al abrir hiciera falta la barra 
 }
 @media (max-width:1399px){.studio .bp-head span,.studio .bp-head .mk,.studio .bp-head .c{padding:8px 2px;font-size:10.5px;letter-spacing:0;line-height:1.25;white-space:normal}}
 @media (min-width:1101px) and (max-width:1399px){.studio .bp-layout{grid-template-columns:236px minmax(0,1fr)}}
-@media (min-width:780px) and (max-width:960px),(min-width:1101px) and (max-width:1279px){
+@media (min-width:641px) and (max-width:960px),(min-width:1101px) and (max-width:1279px){
   /* Ancho justo (media pantalla o filtros abiertos): la hora pasa arriba del partido y las siete columnas entran sin desplazamiento lateral. */
-  .studio .bp-content{--card-w:minmax(164px,6fr);--w-mk:158px;--w-g:54px;--w-s:88px;--w-c:174px;--cx:6px}
+  .studio .bp-content{--card-w:minmax(156px,2.2fr);--w-mk:156px;--w-g:68px;--w-s:84px;--w-c:164px;--cx:6px;--f-mk:1.6fr;--f-g:.9fr;--f-s:.96fr;--f-c:1.84fr}
   .studio .bp-head span,.studio .bp-head .mk,.studio .bp-head .c{padding-left:1px;padding-right:1px;font-size:10px}
   .studio .bp-card{grid-template-columns:minmax(0,1fr) 18px;gap:4px 6px}
   .studio .bp-when{flex-direction:row;gap:8px;align-items:baseline}.studio .bp-duel{grid-column:1/-1;grid-row:2;gap:5px}
@@ -227,9 +227,37 @@ html:has(.bp-help-btn){overflow-y:scroll} /* si al abrir hiciera falta la barra 
   .studio .bp-side:not(.collapsed){gap:10px}
   .studio .bp-chead .bp-summary span{display:block;margin:2px 0 0}
 }
-@media (max-width:779px){.studio .bp-content,.studio .bp-favs{--tbl-min:980px}}
+@media (max-width:640px){.studio .bp-content,.studio .bp-favs{--tbl-min:980px}}
+@media (min-width:641px) and (max-width:779px){
+  /* Media pantalla angosta: las siete columnas entran enteras; las muestras y los máximos pasan a un segundo renglón. */
+  .studio .bp-content,.studio .bp-favs{--tbl-min:0px;--card-w:minmax(140px,1.75fr);--w-mk:124px;--w-g:62px;--w-s:60px;--w-c:156px;--cx:5px;--f-mk:1.45fr;--f-g:.85fr;--f-s:.75fr;--f-c:1.75fr}
+  .studio .bp-card{padding-left:8px}
+  .studio .bp-stk{align-items:start;gap:7px 4px}.studio .bp-stk em{display:block;margin-top:2px}
+  .studio .bp-mk :is(.l3,.bp-htn){flex-wrap:wrap;row-gap:1px}
+  .studio .bp-mk .l3:not(.bp-htn) .bp-n{order:3;flex-basis:100%;text-align:right}
+}
+@media (min-width:641px) and (max-width:899px),(min-width:1101px) and (max-width:1160px){
+  .studio .bp-crit{padding-right:5px}.studio .bp-crit .bp-crit-top{gap:3px}.studio .bp-crit .bp-crit-top>button{padding:0 4px}
+  .studio .bp-crit .bp-crit-top>button .lab{font-size:8.8px;letter-spacing:-.02em}
+}
+/* Nombres y ligas largos: siguen en otro renglón en lugar de cortarse. */
+@media (min-width:641px){
+  .studio .bp-team>span:not(.st-logo-ph){white-space:normal;overflow:visible;overflow-wrap:break-word;line-height:1.2}
+  .studio .bp-card-top{display:block;line-height:1.35}
+  .studio .bp-card-top img{display:inline-block;margin-right:5px;vertical-align:-1px}
+  .studio .bp-card-top :is(.lg,.bp-country){display:inline;white-space:normal;overflow:visible}
+  .studio .bp-card-top .bp-country::before{margin-left:4px}
+}
+@media (min-width:641px) and (max-width:1399px){
+  .studio .bp-team{gap:6px}.studio .bp-team img,.studio .bp-team .st-logo,.studio .bp-team .st-logo-ph{width:18px!important;height:18px!important}
+  .studio .bp-htf{min-width:30px;font-size:11px}
+}
+@media (min-width:641px) and (max-width:899px),(min-width:1101px) and (max-width:1160px){
+  .studio .bp-card{padding-right:4px}
+  .studio .bp-team{gap:5px}.studio .bp-team>span:not(.st-logo-ph){font-size:12px;letter-spacing:-.015em}
+  .studio .bp-htf{min-width:0;font-size:10.5px;letter-spacing:-.04em}
+}
 @media (max-width:640px){.studio .bp-dactions{flex:1 1 100%;margin:0}.studio .bp-analyze{flex:1;height:40px}}
-@media (min-width:1400px) and (max-width:1499px){.studio .bp-content{--card-w:minmax(236px,3fr)}}
 @media (max-width:480px){.studio .bp-dgroup{flex:1 1 auto}.studio .bp-dgroup>*{flex:1}.studio .bp-dgroup .bp-sq{flex:0 0 34px}.studio .bp-dgroup .bp-pill{justify-content:center}.studio .bp-daybar>.bp-pill{flex:1;justify-content:center}}
 
 /* ---------- barra superior: que entren marca, pestañas, ACCESOS, contador (hasta 7.500 / 7.500) y salida ---------- */

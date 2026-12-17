@@ -42,7 +42,7 @@ export const TABLE_HEADERS = ['Partido', 'Análisis HT', 'Goles tot.', 'Goles 1T
 export const DEFAULT_SORT: SortKey = 'scanner';
 /** Porcentaje ESCÁNER (0-1) de la tarjeta y del orden: un único origen para los dos. Sin dato: null. */
 const scannerFraction = (a: RealAnalysis | null | undefined): number | null => (a?.descriptive_average == null ? null : a.descriptive_average / 100);
-export const TABLE_COLS = 'var(--card-w, 250px) minmax(var(--w-mk, 168px), 1.25fr) minmax(var(--w-g, 64px), .7fr) minmax(var(--w-g, 64px), .7fr) minmax(var(--w-s, 104px), 1fr) minmax(var(--w-s, 104px), 1fr) minmax(var(--w-c, 236px), 1.7fr)';
+export const TABLE_COLS = 'var(--card-w, 250px) minmax(var(--w-mk, 168px), var(--f-mk, 1.25fr)) minmax(var(--w-g, 64px), var(--f-g, .7fr)) minmax(var(--w-g, 64px), var(--f-g, .7fr)) minmax(var(--w-s, 104px), var(--f-s, 1fr)) minmax(var(--w-s, 104px), var(--f-s, 1fr)) minmax(var(--w-c, 236px), var(--f-c, 1.7fr))';
 
 type StatusTab = 'all' | 'pending';
 
