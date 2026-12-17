@@ -55,12 +55,12 @@ describe('sesión de BET PRACTICE', () => {
 
   it('un correo autorizado entra solo a BET PRACTICE', async () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string) => ok(url.endsWith('/betpractice/access/me') ? { authenticated: true, email: 'a@b.co' } : none)));
-    expect(await api.betpracticeMe()).toEqual({ authenticated: true, is_admin: false, email: 'a@b.co', platforms: { betpractice: 'approved', scanner: 'none' } });
+    expect(await api.betpracticeMe()).toEqual({ authenticated: true, is_admin: false, can_configure: false, email: 'a@b.co', platforms: { betpractice: 'approved', scanner: 'none' } });
   });
   it('la sesión del propietario sigue valiendo', async () => {
     const owner = { authenticated: true, is_admin: false, owner: true, email: null, platforms: { betpractice: 'approved', scanner: 'approved' } };
     vi.stubGlobal('fetch', vi.fn(async () => ok(owner)));
-    expect(await api.betpracticeMe()).toEqual(owner);
+    expect(await api.betpracticeMe()).toEqual({ ...owner, can_configure: false });
   });
   it('distingue usar BET PRACTICE de administrarla', async () => {
     const answer = (can_manage: boolean, main: unknown = none) => vi.stubGlobal('fetch', vi.fn(async (url: string) => ok(url.endsWith('/betpractice/access/me') ? { authenticated: true, email: 'a@b.co', can_manage } : main)));

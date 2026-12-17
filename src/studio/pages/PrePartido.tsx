@@ -1,7 +1,7 @@
 // Pre partido: partidos del día con cuota justa, cuota de la casa, valor, estadísticas, rachas y criterios.
 // Los números salen de los históricos reales de cada liga (backend propio → API-Football con control de cuota).
 // Para no gastar consultas, solo se calculan las ligas elegidas (países, ligas o favoritas del perfil).
-import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { realApi, statusKind, type RealAnalysis, type RealOdds } from '../../realApi';
 import { cachedOdds, cachedScanner, inspectPlan, isCachedLocally, loadFixtures, loadLeagues, loadOdds, loadScanner, renewHistory, restoreOdds, savedDate, savedOdds, savedScanners, useFixtures, useHistories, type Saved, type StudioFixture } from '../data';
 import { METHODOLOGY, archiveCompetition, prefetchOdds, type CompetitionSnapshot } from '../central';
@@ -33,7 +33,7 @@ import { emptyRow, hasOrigin, makeOrigin, strategiesOf, strategyFor, takeSnapsho
 import { BetDialog } from './shared';
 import { HOUSES_TEXT, NO_ODDS_TEXT, houseQuotes, noOddsReason, pickQuote, valueVsFair, type House, type NoOddsReason } from '../bookmakers';
 import { competitionEs, competitionShort, countryEs, countryMatches, searchCompetitions, type SearchItem } from '../competitions';
-import { Logo, OTHER_STATUS, dateKey, dateTime, go, hour, odd, shiftDate, shortDate, type Route } from '../ui';
+import { CanConfigure, Logo, OTHER_STATUS, dateKey, dateTime, go, hour, odd, shiftDate, shortDate, type Route } from '../ui';
 
 const MAX_MARKETS = 10;
 /** Tabla principal especializada: un único mercado (Más de 0,5 goles al descanso) y columnas fijas. */
@@ -118,6 +118,7 @@ export function useLeagueKinds(saved: true | 'only' = true) {
 }
 
 export function PrePartido({ route }: { route: Route }) {
+  const canConfigure = useContext(CanConfigure);
   const studio = useStudio();
   const { settings, updateSettings, profile, user, criteria, presets, savePresets, favFixtures, toggleFavFixture, selectFavFixture, notify } = studio;
   const [date, setDate] = useState(route.query.get('date') ?? dateKey());
@@ -511,7 +512,7 @@ export function PrePartido({ route }: { route: Route }) {
           }}>
             {settings.userProfiles.map(u => <option key={u.id} value={u.id}>{u.name}{u.id === user.id ? ' (activo)' : ''}</option>)}
           </select>
-          <p className="bp-note">Cuota justa: {SAMPLE_LABELS[profile.sample]} · {profile.homeAs === 'both' && profile.awayAs === 'both' ? 'Ambos' : 'Local/Visitante'} · <button type="button" className="bp-a" onClick={() => go('perfil')}>editar</button></p>
+          <p className="bp-note">Cuota justa: {SAMPLE_LABELS[profile.sample]} · {profile.homeAs === 'both' && profile.awayAs === 'both' ? 'Ambos' : 'Local/Visitante'}{canConfigure && <> · <button type="button" className="bp-a" onClick={() => go('perfil')}>editar</button></>}</p>
         </Section>}
       </div>
       <div className="bp-scol b">

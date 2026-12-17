@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, Info, Loader2, Search, X } from 'lucide-react';
 import { MARKETS, MARKET_GROUPS, MARKET_BY_ID } from './engine';
 
@@ -56,6 +56,8 @@ export function useRoute(): Route {
   }, []);
   return route;
 }
+/** La sesión puede abrir AJUSTES y PERFIL (lo decide el backend). Sin respuesta, no. */
+export const CanConfigure = createContext(false);
 export function go(path: string) {
   window.location.hash = `#/${path}`;
 }

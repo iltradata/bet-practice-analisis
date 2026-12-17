@@ -3,7 +3,8 @@
 
 export type Platform = 'betpractice' | 'scanner'
 export type AccessStatus = 'none' | 'pending' | 'approved' | 'rejected' | 'suspended' | 'revoked'
-export type Me = { authenticated: boolean; is_admin: boolean; email: string | null; dev_bypass?: boolean; owner?: boolean; /** Puede administrar ACCESOS de BET PRACTICE (lo decide el backend). */ can_manage?: boolean; platforms: Record<Platform, AccessStatus> }
+export type Me = { authenticated: boolean; is_admin: boolean; email: string | null; dev_bypass?: boolean; owner?: boolean; /** Puede administrar ACCESOS de BET PRACTICE (lo decide el backend). */ can_manage?: boolean; /** Puede ver AJUSTES y PERFIL (lo decide el backend por el correo de la sesión). */ can_configure?: boolean; platforms: Record<Platform, AccessStatus> }
+type MailSession = { authenticated: boolean; email: string | null; can_manage?: boolean; can_configure?: boolean }
 export type AccessConfig = { email_verification_available: boolean; code_ttl_minutes: number; personal_mode?: boolean; requests_enabled?: boolean }
 export type AdminUser = {
   id: number
@@ -94,13 +95,16 @@ export function createAccessApi(base: string) {
       const owner = await call<Me>('/api/v1/access/me')
       const isOwner = owner.authenticated && (owner.is_admin || owner.platforms.betpractice === 'approved')
       // Un backend anterior a este flujo responde 404: equivale a no tener sesión. Al propietario nunca lo frena.
-      const user = await call<{ authenticated: boolean; email: string | null; can_manage?: boolean }>(`${BP}/me`).catch((e: unknown): { authenticated: boolean; email: string | null; can_manage?: boolean } => {
+      const user = await call<MailSession>(`${BP}/me`).catch((e: unknown): MailSession => {
         if (isOwner || (e instanceof AccessApiError && e.status === 404)) return { authenticated: false, email: null }
         throw e
       })
-      if (isOwner) return { ...owner, email: user.email ?? owner.email, can_manage: owner.is_admin || user.can_manage }
-      return { authenticated: user.authenticated, is_admin: false, can_manage: user.can_manage, email: user.email, platforms: { betpractice: user.authenticated ? 'approved' : 'none', scanner: 'none' } }
+      const can_configure = user.can_configure === true // la credencial del propietario no tiene correo: no alcanza
+      if (isOwner) return { ...owner, email: user.email ?? owner.email, can_manage: owner.is_admin || user.can_manage, can_configure }
+      return { authenticated: user.authenticated, is_admin: false, can_manage: user.can_manage, can_configure, email: user.email, platforms: { betpractice: user.authenticated ? 'approved' : 'none', scanner: 'none' } }
     },
+    /** Se vuelve a preguntar al abrir AJUSTES o PERFIL; si no se puede verificar, se niega. */
+    canConfigure: () => call<MailSession>(`${BP}/me`).then(u => u.can_configure === true, () => false),
     betpracticeConfig: () => call<{ requests_available: boolean }>(`${BP}/config`),
     requestAccess: (email: string, website: string) => call<{ message: string }>(`${BP}/requests`, json('POST', { email, website })),
     loginWithLink: (token: string) => call<{ email: string }>(`${BP}/login`, json('POST', { token })),
