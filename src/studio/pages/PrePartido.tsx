@@ -353,7 +353,9 @@ export function PrePartido({ route }: { route: Route }) {
   useEffect(() => { if (target) document.querySelector('.bp-mrow.found')?.scrollIntoView({ block: 'center' }); }, [target]);
 
   const visible = extra ? [...list.slice(0, limit), ...list.slice(extra.from, extra.to)] : list.slice(0, limit);
-  const totalLeagues = useMemo(() => new Set(fx.items.map(f => f.league_id)).size, [fx.items]);
+  // «Sin consultas API» solo si es cierto: la lista ya estaba guardada al abrir la fecha y desde entonces no se pidió nada.
+  const openedAt = useMemo(() => Date.now(), [date]); // eslint-disable-line react-hooks/exhaustive-deps
+  const unasked = !!fx.updatedAt && !fx.stale && !day && missingDate !== date && (fx.old || openedAt - Date.parse(fx.updatedAt) > 5 * 60_000);
   const listLeagues = useMemo(() => new Set(list.map(r => r.fx.league_id)).size, [list]);
 
   // ---------- ANALIZAR: jornada completa ----------
@@ -586,17 +588,18 @@ export function PrePartido({ route }: { route: Route }) {
         <section className="bp-content">
           <div className="bp-chead">
           <p className="bp-summary">
-            <b>{list.length}</b> partidos <i>·</i> <b>{listLeagues}</b> ligas <span>de un total de {fx.items.length} partidos en {totalLeagues} ligas · perfil {user.name}</span>
+            <b>{list.length}</b> {list.length === 1 ? 'partido' : 'partidos'} <i>·</i> <b>{listLeagues}</b> {listLeagues === 1 ? 'liga' : 'ligas'} <i>·</i> perfil {user.name}
             {fx.loading && <small> · cargando…</small>}{hist.pending > 0 && <small> · calculando {hist.pending} temporadas…</small>}
           </p>
           <Help profile={profile} user={user} universe={universe} />
           </div>
           {(fx.old || oldScans.length > 0 || hist.oldest) && (
-            <p className="bp-note" role="status">
-              Datos guardados, mostrados sin consultar la API.
-              {fx.old && fx.updatedAt && ` Lista de partidos: ${dateTime(fx.updatedAt)}.`}
-              {oldScans.length > 0 && ` ${oldScans.length} análisis de días anteriores o con partidos nuevos en su muestra, desde ${dateTime(oldScans[0])}.`}
-              {hist.oldest && ` Históricos desde ${dateTime(hist.oldest)}.`}
+            <p className="bp-note bp-saved" role="status">
+              <span>Datos guardados</span>
+              {unasked && <span title="Esta vista se armó con lo guardado, sin consultar a API-Football.">Sin consultas API</span>}
+              {fx.updatedAt && <span title="Fecha y hora de la lista de partidos que se muestra.">Lista: {dateTime(fx.updatedAt)}</span>}
+              {oldScans.length > 0 && <span title="Análisis de días anteriores o con partidos nuevos en su muestra. La fecha es la del más antiguo.">{oldScans.length} análisis {oldScans.length === 1 ? 'anterior' : 'anteriores'}, desde {dateTime(oldScans[0])}</span>}
+              {hist.oldest && <span title="Fecha y hora de la copia más antigua entre los históricos que se muestran.">Históricos: desde {dateTime(hist.oldest)}</span>}
             </p>
           )}
           {missingSeasons > 0 && (

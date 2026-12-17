@@ -47,9 +47,10 @@
 .studio .bp-side{gap:0;padding:0;border:0;min-height:0}
 .studio .bp-content{padding:0;border-left:1px solid var(--line)}
 .studio .bp-chead{display:flex;align-items:center;flex-wrap:wrap;gap:4px 16px;padding:12px var(--pad)}
-.studio .bp-chead .bp-summary{margin:0;font-size:12px;color:#c4c4c9}
+.studio .bp-chead .bp-summary{margin:0;font-size:12px;font-weight:600;letter-spacing:.03em;text-transform:uppercase;color:#c4c4c9}
 .studio .bp-chead .bp-summary b{font-size:15px;color:#fff}.studio .bp-chead .bp-summary i{margin:0 4px;font-style:normal;color:#55555b}
-.studio .bp-chead .bp-summary span{margin-left:8px;font-size:11.5px;color:var(--muted)}
+.studio .bp-chead .bp-summary small{font-weight:400;letter-spacing:0;text-transform:none}
+.studio .bp-saved{display:flex;flex-wrap:wrap}.studio .bp-saved span{white-space:nowrap}.studio .bp-saved span:not(:last-child)::after{content:'·';margin:0 6px;color:#55555b}
 /* «¿Qué partidos usa?»: botón fijo a la derecha; la explicación ocupa la fila siguiente */
 .studio .bp-help-btn{margin-left:auto;padding:4px 0;border:0;background:none;font:inherit;font-size:11.5px;font-weight:500;color:var(--muted);cursor:pointer}.studio .bp-help-btn:hover{color:var(--text)}
 .studio .bp-help{flex:0 0 100%;margin:0;border:0;background:none}.studio .bp-help[hidden]{display:none}
@@ -247,7 +248,6 @@ html:has(.bp-help-btn){overflow-y:scroll} /* si al abrir hiciera falta la barra 
   .studio .bp-nav a,.studio .bp-nav a.on{height:34px}
   .studio .bp-daybar{gap:8px}
   .studio .bp-side:not(.collapsed){gap:10px}
-  .studio .bp-chead .bp-summary span{display:block;margin:2px 0 0}
 }
 @media (max-width:640px){.studio .bp-content,.studio .bp-favs{--tbl-min:980px}}
 @media (min-width:641px) and (max-width:779px){
