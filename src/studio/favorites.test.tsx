@@ -174,7 +174,7 @@ describe('tabla de Favoritos', () => {
     const html = render(saved, r);
     expect(html.match(/class="bp-stat"/g)).toHaveLength(2);
     expect(html.match(/class="bp-stk"/g)).toHaveLength(2);
-    for (const c of ['bp-card"', 'bp-mk"', 'bp-crit"', 'BETANO', 'Equipo 10', 'Equipo 20']) expect(html).toContain(c);
+    for (const c of ['bp-card"', 'bp-mk"', 'bp-crit"', 'alt="Betano"', 'Equipo 10', 'Equipo 20']) expect(html).toContain(c);
   });
   it('por jugar usa el cálculo actual; sin históricos, lo guardado', () => {
     const f = addSelection([], fx(), origin(fx(), 'SNIPER', sniper))[0];

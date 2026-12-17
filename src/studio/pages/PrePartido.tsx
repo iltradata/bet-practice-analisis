@@ -1,7 +1,7 @@
 // Pre partido: partidos del día con cuota justa, cuota de la casa, valor, estadísticas, rachas y criterios.
 // Los números salen de los históricos reales de cada liga (backend propio → API-Football con control de cuota).
 // Para no gastar consultas, solo se calculan las ligas elegidas (países, ligas o favoritas del perfil).
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { realApi, statusKind, type RealAnalysis, type RealOdds } from '../../realApi';
 import { cachedOdds, cachedScanner, inspectPlan, isCachedLocally, loadFixtures, loadLeagues, loadOdds, loadScanner, renewHistory, restoreOdds, savedDate, savedOdds, savedScanners, useFixtures, useHistories, type Saved, type StudioFixture } from '../data';
 import { METHODOLOGY, archiveCompetition, prefetchOdds, type CompetitionSnapshot } from '../central';
@@ -16,6 +16,9 @@ import {
   type CriteriaResult, type CriteriaSet, type HtForm, type StreakKind, type StreakValue,
   SEVEN_CRITERIA, STANDARD_CRITERIA, competitionSeasons,
 } from '../prematch';
+import { HOUSE_LOGOS } from '../houseLogos';
+import { MatchFinder, type FindItem } from './MatchFinder';
+import { extraRange, type Findable } from '../matchFinder';
 import { SCANNER_FETCH_ERROR, ScannerPanel, panelReducer, scannerStatus } from './ScannerPanel';
 import { followPreset, isPrivatePreset } from '../privatePresets';
 import { uid, useStudio, type CouponPreset, type Range, type SortKey, type UserProfile } from '../store';
@@ -333,7 +336,22 @@ export function PrePartido({ route }: { route: Route }) {
     return { total: all.length, notReady: all.filter(r => !r.ready).length, noScan: needsScan ? all.filter(r => { const a = scan.get(r.fx.id); return !a || a === 'error'; }).length : 0 };
   }, [active, base, rows, effective, scan]);
 
-  const visible = list.slice(0, limit);
+  // ---------- buscador (Ctrl + F) ----------
+  // Un partido detrás de «Mostrar más» aparece en su puesto real con unas pocas filas alrededor, sin dibujar las intermedias.
+  const [target, setTarget] = useState<{ id: number; n: number } | null>(null);
+  const [marked, setMarked] = useState(false);
+  useEffect(() => { setTarget(null); setMarked(false); }, [date]);
+  const extra = extraRange(list.length, limit, target ? list.findIndex(r => r.fx.id === target.id) : -1);
+  const findItems = useMemo(() => list.map((r, i): FindItem => ({ id: r.fx.id, home: r.fx.home_team.name, away: r.fx.away_team.name, place: i + 1, time: hour(r.fx.date), league: `${competitionEs(r.fx.league_id, r.fx.competition)} · ${countryEs(r.fx.country)}` })), [list]);
+  const findHidden = useMemo(() => {
+    const shown = new Set(list.map(r => r.fx.id));
+    return fx.items.filter(f => !shown.has(f.id)).map((f): Findable => ({ id: f.id, home: f.home_team.name, away: f.away_team.name }));
+  }, [list, fx.items]);
+  const goToMatch = useCallback((id: number) => { setMarked(true); setTarget(t => ({ id, n: (t?.n ?? 0) + 1 })); }, []);
+  const unmark = useCallback(() => setMarked(false), []);
+  useEffect(() => { if (target) document.querySelector('.bp-mrow.found')?.scrollIntoView({ block: 'center' }); }, [target]);
+
+  const visible = extra ? [...list.slice(0, limit), ...list.slice(extra.from, extra.to)] : list.slice(0, limit);
   const totalLeagues = useMemo(() => new Set(fx.items.map(f => f.league_id)).size, [fx.items]);
   const listLeagues = useMemo(() => new Set(list.map(r => r.fx.league_id)).size, [list]);
 
@@ -602,19 +620,23 @@ export function PrePartido({ route }: { route: Route }) {
               </div>
               {fx.loading && !fx.items.length && <p className="bp-muted" style={{ padding: 16 }}>Cargando partidos del día…</p>}
               {!fx.loading && !list.length && <p className="bp-muted" style={{ padding: 16 }}>{tab === 'pending' && !kinds.pending ? 'No quedan partidos por jugar en esta fecha: todos empezaron, terminaron o fueron cancelados/aplazados.' : active ? 'Ningún partido cumple los filtros aplicados. Pulsá «Quitar filtros» para ver todos.' : 'No hay partidos con estos filtros.'}</p>}
-              {visible.map(r => (
-                <MatchRow key={r.fx.id} r={r} cols={cols} markets={markets} stats={shownStats} universe={universe} htMin={effective.includes('q:ht:each') ? filters.ranges['q:ht:each']?.min ?? null : null} streaks={shownStreaks}
+              {visible.map((r, i) => (
+                <Fragment key={r.fx.id}>
+                {extra && i === limit && <div className="bp-gap"><span>{extra.from > limit ? `Partidos ${limit + 1} a ${extra.from} sin mostrar · partido buscado` : 'Partido buscado'}</span><button type="button" className="bp-a" onClick={() => setTarget(null)}>Quitar</button></div>}
+                <MatchRow found={marked && target?.id === r.fx.id} r={r} cols={cols} markets={markets} stats={shownStats} universe={universe} htMin={effective.includes('q:ht:each') ? filters.ranges['q:ht:each']?.min ?? null : null} streaks={shownStreaks}
                   fav={favById.has(r.fx.id)} favTitle={starTitle(r)} onFav={() => star(r)} best={bestFor} scanner={scannerOf(r.fx.id)} scannerSavedAt={oldScanAt(r.fx.id)} onScanner={() => dispatchPanel({ type: 'open', fixtureId: r.fx.id })}
                   inScope={scope.some(s => s.id === r.fx.id) && !historyKeys([r.fx], loadMode, kindOf).some(k => hist.status.get(`${k.leagueId}:${k.season}`) === 'missing')} pending={hist.pending > 0}
                   onMatches={() => setModal({ kind: 'matches', fx: r.fx })} onSample={() => setModal({ kind: 'sample', fx: r.fx })} onComp={() => setModal({ kind: 'comp', fx: r.fx })}
                   onOpen={() => go(`tendencias?date=${date}&fixture=${r.fx.id}`)} onBet={() => setBetFor(r.fx)}
                   show={{ ppg: settings.showPpg, book: settings.showBook, value: settings.showValue }} noOdds={noOddsReason(odds.get(r.fx.id), MARKET_BY_ID.get(main)!, { error: oddsErr.has(r.fx.id), started: r.fx.status.short !== 'NS' && r.fx.status.short !== 'TBD', kickoff: Date.parse(r.fx.date) })} lastOdd={lastOddOf(r.fx.id)} />
+                </Fragment>
               ))}
             </div>
           </div>
           {list.length > limit && <div className="bp-more"><button type="button" className="bp-pill" onClick={() => setLimit(l => l + STEP)}>Mostrar {Math.min(STEP, list.length - limit)} más ({list.length - limit} restantes)</button></div>}
         </section>
       </div>
+      <MatchFinder key={date} items={findItems} hidden={findHidden} onGo={goToMatch} onClose={unmark} />
       {ask && <AnalyzeDialog o={ask} listCall={fx.old ? 1 : 0} onRun={w => void runWork(w)} onClose={() => setAsk(null)} />}
       {panel.open && (() => {
         const pf = base.find(f => f.id === panel.fixtureId) ?? fx.items.find(f => f.id === panel.fixtureId);
@@ -847,7 +869,8 @@ export function SearchList({ items, selected, onToggle }: { items: { id: string;
   );
 }
 
-export function MatchRow({ r, cols, markets, stats, streaks, htMin, universe, fav, favTitle, onFav, best, scanner, scannerSavedAt, onScanner, inScope, pending, onMatches, onSample, onComp, onOpen, show, noOdds, lastOdd }: {
+export function MatchRow({ r, cols, markets, stats, streaks, htMin, universe, fav, favTitle, onFav, best, scanner, scannerSavedAt, onScanner, inScope, pending, onMatches, onSample, onComp, onOpen, show, noOdds, lastOdd, found }: {
+  /** Marcado por el buscador. */ found?: boolean;
   show: { ppg: boolean; book: boolean; value: boolean }; r: Row; cols: string; markets: string[]; stats: string[]; streaks: string[]; htMin: number | null; universe: StreakUniverse; fav: boolean; favTitle?: string; onFav: () => void;
   scanner: RealAnalysis | 'error' | null; /** Fecha del análisis si tiene más de un día o puede actualizarse. */ scannerSavedAt?: string | null; onScanner: () => void; onComp: () => void;
   best: (fid: number, marketId: string) => { house: House; odd: number } | null; inScope: boolean; pending: boolean;
@@ -863,7 +886,7 @@ export function MatchRow({ r, cols, markets, stats, streaks, htMin, universe, fa
   const waiting = inScope && !r.ready ? (pending ? '…' : 'pocos datos') : '—';
   const compEs = competitionEs(f.league_id, f.competition);
   return (
-    <div className="bp-grid bp-mrow" style={{ gridTemplateColumns: cols }}>
+    <div className={`bp-grid bp-mrow${found ? ' found' : ''}`} style={{ gridTemplateColumns: cols }}>
       <div className="bp-card" role="button" tabIndex={0} onClick={onOpen} onKeyDown={e => e.key === 'Enter' && onOpen()} title="Abrir el análisis del partido">
         <div className="bp-when" title="Hora de Colombia">
           <span className={`bp-time ${k === 'live' ? 'live' : k === 'finished' ? 'fin' : OTHER_STATUS[f.status.short] ? 'other' : ''}`}>{when[0]}</span>
@@ -887,22 +910,25 @@ export function MatchRow({ r, cols, markets, stats, streaks, htMin, universe, fa
         return (
           <div key={id} className="bp-mk">
             <div className="l1" title={e?.fair ? `Cuota justa ${odd(e.fair)} · Prob. estimada ${e.prob == null ? '—' : Math.round(e.prob * 100)}% (${e.n})` : undefined}>
-              <span className="bp-lbl">Cuota justa</span>{e?.fair ? <b className="bp-fair" title="Cuota justa = 1 / probabilidad estimada">{odd(e.fair)}</b> : <span className="bp-muted" title={e ? `Muestra: local ${e.home.n}, visitante ${e.away.n} (mínimo por equipo del perfil)` : undefined}>{r.ready ? (e && e.n && e.home.n && e.away.n && e.hits === 0 ? 'sin aciertos' : `pocos datos${e ? ` (${e.home.n}/${e.away.n})` : ''}`) : waiting}</span>}
+              <span className="bp-lbl">Cuota justa</span>{e?.fair ? <b className="bp-fair" title="Cuota justa = 1 / probabilidad estimada">{odd(e.fair)}</b> : <span className="bp-muted" title={e ? `Muestra: local ${e.home.n}, visitante ${e.away.n} (mínimo por equipo del perfil)` : undefined}>{r.ready ? (e && e.n && e.home.n && e.away.n && e.hits === 0 ? 'sin aciertos' : <>pocos datos{e && <> <b>({e.home.n}/{e.away.n})</b></>}</>) : waiting}</span>}
             </div>
-            {e?.fair && e.prob != null && <div className="l3" title={`${PROB_HELP}\n\n${fairSampleHelp(e)}`}><span className="bp-lbl">Prob. estimada</span><span className={`bp-prob ${probClass(e.prob)}`}>{Math.round(e.prob * 100)}%</span><span className="bp-n">({e.n})</span></div>}
-            {r.htN && (() => {
-              const short = htMin != null && (r.htN.home < htMin || r.htN.away < htMin);
-              return <div className={`l3 bp-htn ${short ? 'low' : ''}`} title={htSampleHelp(r.htN, universe, htMin, e)}>
-                <span className="bp-lbl">{short ? 'Muestra insuficiente' : 'HT válidos'}</span><span className="bp-n">L ({r.htN.home}) · V ({r.htN.away})</span></div>;
-            })()}
             {show.book && <div className="l2">{b
               ? <span className="bp-best" title={`Mejor cuota de Más de 0,5 HT entre ${HOUSES_TEXT}: ${b.house.label} ${odd(b.odd)}${v != null ? ` · valor (cuota / cuota justa − 1) × 100 = ${v.toFixed(1)}%` : ''}`}>
-                  <span className={`bp-hs ${b.house.cls}`}>{b.house.label.toUpperCase()}</span><span className="bp-sep">·</span><span className="bp-odd">{odd(b.odd)}</span>
-                  {show.value && v != null && <><span className="bp-sep">·</span><span className={`bp-val ${v >= 0 ? 'pos' : 'neg'}`}>{v >= 0 ? '+' : ''}{v.toFixed(1)}%</span></>}
+                  <span className={`bp-hs ${b.house.cls}`}><img src={HOUSE_LOGOS[b.house.id]} alt={b.house.label} /></span><span className="bp-odd">{odd(b.odd)}</span>
+                  {show.value && v != null && <span className={`bp-val ${v >= 0 ? 'pos' : 'neg'}`}>{v >= 0 ? '+' : ''}{v.toFixed(1)}%</span>}
                 </span>
               : noOdds === 'started' || noOdds === 'not_requested'
                 ? <span className="bp-muted" title={NO_ODDS_TEXT[noOdds]}>— —</span>
                 : <span className="bp-na" title={lastOdd ? `${NO_ODDS_TEXT[noOdds]} ${lastOdd}` : NO_ODDS_TEXT[noOdds]}>SIN CUOTA DISPONIBLE</span>}</div>}
+            {((e?.fair && e.prob != null) || r.htN) && <div className="bp-mk3">
+            {e?.fair && e.prob != null && <div className="l3" title={`${PROB_HELP}\n\n${fairSampleHelp(e)}`}><span className="bp-lbl">Prob. estimada</span>{!sameSample(r.htN, universe, e) && <span className="bp-n">({e.n})</span>}<span className={`bp-prob ${probClass(e.prob)}`}>{Math.round(e.prob * 100)}%</span></div>}
+            {r.htN && (() => {
+              const short = htMin != null && (r.htN.home < htMin || r.htN.away < htMin);
+              // El total es la muestra única de la cuota justa: solo se muestra acá si corresponde al mismo universo que L y V.
+              return <div className={`l3 bp-htn ${short ? 'low' : ''}`} title={htSampleHelp(r.htN, universe, htMin, e)}>
+                <span className="bp-lbl">{short ? 'Muestra insuficiente' : 'HT válidos'}</span>{sameSample(r.htN, universe, e) && <b className="bp-tot">{e?.n}</b>}<span className="bp-split">Local: <b>{r.htN.home}</b> · Visitante: <b>{r.htN.away}</b></span></div>;
+            })()}
+            </div>}
           </div>
         );
       })}
@@ -971,8 +997,12 @@ function fairSampleHelp(e: MarketEstimate): string {
   const ok = shared >= 0 && shared <= Math.min(e.home.n, e.away.n);
   return `(${e.n}) = muestra de la cuota justa: partidos únicos con HT válido` + (ok ? ` (L ${e.home.n} + V ${e.away.n}${shared ? ` − ${shared} entre ambos` : ''}).` : '.');
 }
+/** ¿L y V salen de la misma muestra que la cuota justa? Entonces su total, sin repetir los partidos entre ambos, es la muestra ya calculada. */
+function sameSample(n: Row['htN'], universe: StreakUniverse, e: MarketEstimate | undefined): boolean {
+  return n != null && e != null && universe === 'profile' && e.home.n === n.home && e.away.n === n.away;
+}
 function htSampleHelp(n: { home: number; away: number }, universe: StreakUniverse, min: number | null, e?: MarketEstimate): string {
-  const same = universe === 'profile' && e != null && e.home.n === n.home && e.away.n === n.away;
+  const same = sameSample(n, universe, e);
   return `HT válidos: partidos con marcador HT de cada equipo, contados por separado (un enfrentamiento entre ambos cuenta para los dos).`
     + (same ? ` Mismo período que la cuota justa; esta descuenta los partidos compartidos.` : ` Universo: ${universe === 'competition' ? 'misma competición' : 'período de rachas del perfil'} (puede diferir del de la cuota justa).`)
     + (min != null ? ` Mínimo por equipo: ${min}.` : '');
