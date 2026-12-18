@@ -20,7 +20,7 @@ const Backtesting = lazy(() => import('./pages/Backtesting').then(m => ({ defaul
 const Favorites = lazy(() => import('./pages/Favorites').then(m => ({ default: m.Favorites })));
 const MyBets = lazy(() => import('./pages/MyBets').then(m => ({ default: m.MyBets })));
 const Profile = lazy(() => import('./pages/Profile').then(m => ({ default: m.Profile })));
-const Trends = lazy(() => import('./pages/Trends').then(m => ({ default: m.Trends })));
+const Trends = lazy(() => import('../tendencias/Tendencias').then(m => ({ default: m.Tendencias })));
 const SettingsPage = lazy(() => import('./pages/Settings').then(m => ({ default: m.SettingsPage })));
 const BetPracticeAdmin = lazy(() => import('../access/BetPracticeAdmin').then(m => ({ default: m.BetPracticeAdmin })));
 
