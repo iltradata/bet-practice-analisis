@@ -1,6 +1,6 @@
 // Favoritos: próximos partidos guardados e historial con su resultado real en el mercado elegido al guardarlos.
 // Cada favorito cuenta como 1U a la cuota de la casa que había al marcarlo; sin cuota guardada no suma ni resta.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { realApi, statusKind } from '../../realApi';
 import { inspectPlan, isCachedLocally, loadFixtures, loadOdds, loadScanner, renewHistory, type StudioFixture } from '../data';
 import { planDay, runDay, splitDay, withHistories, type CompetitionKind, type DayPlan, type DayWork } from '../dayAnalysis';
@@ -10,6 +10,8 @@ import { MARKET_BY_ID, orientFixture, seasonsFor, type HistMatch, type SampleMod
 import { useStudio } from '../store';
 import { dateKey, go, odd } from '../ui';
 import { FavTable } from './FavTable';
+import { SimulatedHistory } from './SimulatedHistory';
+import { historyMode, loadSimulated } from '../simulated';
 import { AnalyzeDialog, historyKeys, useLeagueKinds, widest, type AnalyzeOptions } from './PrePartido';
 
 type Outcome = 'won' | 'lost' | 'noalert' | 'pending' | 'void';
@@ -52,6 +54,21 @@ export function Favorites({ vip = false }: { vip?: boolean } = {}) {
   // Al abrir la sección se trae la lista del servidor (sin consultas a API-Football).
   useEffect(() => { syncFavorites(); }, [syncFavorites]);
   const [tab, setTab] = useState<'next' | 'hist' | 'teams'>('next');
+  // HISTORIAL: las cuentas propietarias ven además las apuestas automáticas. Lo decide el servidor al entregar o negar esos datos;
+  // mientras no los entregue, y para cualquier otra cuenta, HISTORIAL es el de siempre.
+  const [histView, setHistView] = useState<'auto' | 'fav'>('auto');
+  const [owner, setOwner] = useState(false);
+  const noOwner = useCallback(() => setOwner(false), []);
+  useEffect(() => {
+    let alive = true; let retry = 0;
+    const ask = () => loadSimulated().then(a => {
+      if (!alive) return;
+      if (a.status === 'error') retry = window.setTimeout(ask, 30_000); else setOwner(a.status === 'ok');
+    });
+    ask();
+    return () => { alive = false; window.clearTimeout(retry); };
+  }, []);
+  const hist = historyMode(owner, histView);
   const [busy, setBusy] = useState('');
   const [version, setVersion] = useState(0);
   const abort = useRef<AbortController | null>(null);
@@ -169,7 +186,15 @@ export function Favorites({ vip = false }: { vip?: boolean } = {}) {
         <FavTable items={next.map(i => i.f)} version={version} />
       ) : <p className="bp-note" style={{ textAlign: 'center', marginTop: 30 }}>No tenés partidos guardados por jugarse. En <b>Pre partido</b> tocá la estrella ☆ de un partido para guardarlo acá. Cuando terminan pasan al <b>Historial</b>.</p>)}
 
-      {tab === 'hist' && (
+      {tab === 'hist' && hist.tabs && (
+        <div className="bp-row" style={{ flexWrap: 'wrap', marginBottom: 10 }}>
+          <button type="button" className={`bp-pill sm ${histView === 'auto' ? 'on' : ''}`} onClick={() => setHistView('auto')}>Apuestas automáticas</button>
+          <button type="button" className={`bp-pill sm ${histView === 'fav' ? 'on' : ''}`} onClick={() => setHistView('fav')}>Por cuota al marcar</button>
+        </div>
+      )}
+      {tab === 'hist' && hist.auto && <SimulatedHistory onDenied={noOwner} />}
+
+      {tab === 'hist' && hist.own && (
         <>
           <div className="bp-row" style={{ flexWrap: 'wrap' }}>
             {RANGES.map(([id, label]) => <button type="button" key={id} className={`bp-pill sm ${range === id ? 'on' : ''}`} onClick={() => setRange(id)}>{label}</button>)}
