@@ -8,6 +8,7 @@ import { STANDARD_CRITERIA, type CriteriaSet, type SubSample } from './prematch'
 import { seedPresets } from './filters';
 import { PresetChanged, isPrivatePreset, keepPrivateOrigins, privateApi, resolvePrivate, splitPresets, type PrivateAnswer } from './privatePresets';
 import { addSelection, manualOrigin, mergeDuplicates, type FavOrigin } from './favorites';
+import { diffLists, favoritesApi, fixtureKey, isEmpty, joinChanges, mergeWithServer, teamKey, type FavChanges, type ServerFavorites } from './favSync';
 
 export type Range = { min: number | null; max: number | null };
 /** Perfil del usuario: reúne las muestras de cuota justa, PPG, estadísticas y rachas, los criterios y sus favoritos. */
@@ -117,6 +118,8 @@ type StudioApi = StudioData & {
   setBetStatus: (index: number, status: BetStatus) => void;
   removeBet: (index: number) => void;
   replaceAll: (data: Partial<StudioData>) => Promise<void>;
+  /** Trae la lista de favoritos del servidor y sube lo que falte (no consulta API-Football). */
+  syncFavorites: () => void;
   notify: (message: string, kind?: 'ok' | 'error') => void;
   toast: { message: string; kind: 'ok' | 'error' } | null;
 };
@@ -141,6 +144,74 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     setToast({ message, kind });
     window.setTimeout(() => setToast(t => (t?.message === message ? null : t)), 3200);
   }, []);
+
+  // ---------- Favoritos en el servidor (ver favSync.ts) ----------
+  // Una sola fila de envíos; los cambios que no llegaron se reintentan en la próxima sincronización.
+  const latest = useRef(data);
+  latest.current = data;
+  const favs = useRef({ enabled: false, pending: { upserts: [], removes: [] } as FavChanges, queue: Promise.resolve(), seq: 0, pulling: false, last: 0, warned: false });
+  const showServer = useCallback((fixtures: StudioFixture[], teams: FavTeam[], only?: { fixtures: StudioFixture[]; teams: FavTeam[] }) => {
+    let shown = false;
+    setData(d => {
+      if (only && (d.favFixtures !== only.fixtures || d.favTeams !== only.teams)) return d; // cambió mientras tanto: se une la próxima vez
+      shown = true;
+      return { ...d, favFixtures: fixtures, favTeams: teams };
+    });
+    if (only && !shown) return;
+    void safeSetValue('favorites', 'realFixtures', fixtures);
+    void safeSetValue('favorites', 'teams', teams);
+  }, []);
+  const flushFavs = useCallback(() => {
+    const f = favs.current;
+    f.queue = f.queue.then(async () => {
+      if (!f.enabled || isEmpty(f.pending)) return;
+      const batch = f.pending;
+      f.pending = { upserts: [], removes: [] };
+      const seq = ++f.seq;
+      try {
+        const server = await favoritesApi.send(batch);
+        f.warned = false;
+        if (server.enabled && seq === f.seq && isEmpty(f.pending)) showServer(server.fixtures, server.teams);
+      } catch {
+        f.pending = joinChanges(batch, f.pending);
+        if (!f.warned) { f.warned = true; notify('No se pudo guardar el cambio de favoritos en el servidor: queda en este navegador y se reintenta solo.', 'error'); }
+      }
+    });
+  }, [notify, showServer]);
+  const queueFavs = useCallback((c: FavChanges) => {
+    const f = favs.current;
+    if (!f.enabled || isEmpty(c)) return;
+    f.pending = joinChanges(f.pending, c);
+    flushFavs();
+  }, [flushFavs]);
+  const pullFavs = useCallback(async (force = false) => {
+    const f = favs.current;
+    if (f.pulling || (!force && Date.now() - f.last < 5000)) return;
+    f.pulling = true; f.last = Date.now();
+    try {
+      if (f.enabled) flushFavs();
+      await f.queue;
+      const server: ServerFavorites | null = await favoritesApi.load().catch(() => null);
+      if (!server) return;
+      f.enabled = server.enabled;
+      if (!server.enabled || !isEmpty(f.pending)) return;
+      const d = latest.current;
+      const merged = mergeWithServer(server, d.favFixtures, d.favTeams);
+      if (JSON.stringify([merged.fixtures, merged.teams]) !== JSON.stringify([d.favFixtures, d.favTeams])) showServer(merged.fixtures, merged.teams, { fixtures: d.favFixtures, teams: d.favTeams });
+      if (!isEmpty(merged.upload)) queueFavs(merged.upload);
+    } finally { f.pulling = false; }
+  }, [flushFavs, queueFavs, showServer]);
+  const syncFavorites = useCallback(() => { void pullFavs(); }, [pullFavs]);
+  // Al iniciar sesión (se monta con la sesión ya aprobada), al volver a la pestaña y, a la vista, cada 45 s.
+  useEffect(() => {
+    if (!data.ready) return;
+    void pullFavs(true);
+    const run = () => { if (!document.hidden) void pullFavs(); };
+    const timer = window.setInterval(run, 45_000);
+    window.addEventListener('focus', run);
+    document.addEventListener('visibilitychange', run);
+    return () => { window.clearInterval(timer); window.removeEventListener('focus', run); document.removeEventListener('visibilitychange', run); };
+  }, [data.ready, pullFavs]);
 
   const showPrivate = useCallback((server: PrivateAnswer, items = server.items) => {
     const old = new Set([...shared.current.ids, ...items.map(p => p.id)]);
@@ -233,6 +304,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     const criteria = user.criteriaId === 'none' ? null : sets.find(c => c.id === user.criteriaId) ?? sets[0];
     return {
       ...data, profile, user, criteria, toast, notify,
+      syncFavorites,
       updateSettings: patch => setData(d => {
         const settings = { ...d.settings, ...patch };
         void persist('settings', 'studio', settings);
@@ -268,14 +340,26 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         const exists = d.favFixtures.some(f => f.id === fx.id);
         const favFixtures = exists ? d.favFixtures.filter(f => f.id !== fx.id) : addSelection(d.favFixtures, fx, manualOrigin(fx));
         void persist('favorites', 'realFixtures', favFixtures);
+        queueFavs(diffLists('fixture', fixtureKey, d.favFixtures, favFixtures));
         return { ...d, favFixtures };
       }),
-      selectFavFixture: (fx, origin) => setData(d => { const favFixtures = addSelection(d.favFixtures, fx, origin); void persist('favorites', 'realFixtures', favFixtures); return { ...d, favFixtures }; }),
-      updateFavFixtures: change => setData(d => { const favFixtures = change(d.favFixtures); void persist('favorites', 'realFixtures', favFixtures); return { ...d, favFixtures }; }),
+      selectFavFixture: (fx, origin) => setData(d => {
+        const favFixtures = addSelection(d.favFixtures, fx, origin);
+        void persist('favorites', 'realFixtures', favFixtures);
+        queueFavs(diffLists('fixture', fixtureKey, d.favFixtures, favFixtures));
+        return { ...d, favFixtures };
+      }),
+      updateFavFixtures: change => setData(d => {
+        const favFixtures = change(d.favFixtures);
+        void persist('favorites', 'realFixtures', favFixtures);
+        queueFavs(diffLists('fixture', fixtureKey, d.favFixtures, favFixtures));
+        return { ...d, favFixtures };
+      }),
       toggleFavTeam: team => setData(d => {
         const exists = d.favTeams.some(t => t.id === team.id);
         const favTeams = exists ? d.favTeams.filter(t => t.id !== team.id) : [...d.favTeams, team];
         void persist('favorites', 'teams', favTeams);
+        queueFavs(diffLists('team', teamKey, d.favTeams, favTeams));
         return { ...d, favTeams };
       }),
       addBet: bet => setData(d => { const bets = [bet, ...d.bets]; void persist('myMatches', 'bets', bets); return { ...d, bets }; }),
@@ -307,10 +391,15 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         if (patch.favTeams) writes.push(persist('favorites', 'teams', patch.favTeams));
         if (patch.bets) writes.push(persist('myMatches', 'bets', patch.bets));
         await Promise.all(writes);
+        // Un respaldo restaurado agrega y actualiza favoritos en el servidor, pero nunca borra los que no trae.
+        const restored = joinChanges(patch.favFixtures ? diffLists('fixture', fixtureKey, data.favFixtures, patch.favFixtures) : { upserts: [], removes: [] },
+          patch.favTeams ? diffLists('team', teamKey, data.favTeams, patch.favTeams) : { upserts: [], removes: [] });
+        queueFavs({ upserts: restored.upserts, removes: [] });
         setData(d => ({ ...d, ...patch, settings: patch.settings ? { ...DEFAULT_SETTINGS, ...patch.settings } : d.settings }));
+        if (patch.favFixtures || patch.favTeams) void pullFavs(true);
       },
     };
-  }, [data, toast, notify, persist, showPrivate, savePrivate]);
+  }, [data, toast, notify, persist, showPrivate, savePrivate, queueFavs, pullFavs, syncFavorites]);
 
   return <Ctx.Provider value={api}>{children}</Ctx.Provider>;
 }

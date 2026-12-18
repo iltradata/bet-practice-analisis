@@ -978,12 +978,12 @@ export function MatchRow({ r, cols, markets, stats, streaks, htMin, universe, fa
             <button type="button" className="bp-scan-btn" onClick={onScanner} title={`Abrir las tarjetas del Escáner · ${st.label}`}>
               <span className="lab">ESCÁNER <i className={`bp-avail-dot ${st.cls}`} title={st.tip} aria-label={st.tip} /></span>
               <b className={`pct ${pctClass(pct)}`}>{pct == null ? '—' : `${Math.round(pct * 100)}%`}</b>
-              <small className="nm">Todas las comp.</small>
+              <small className="nm">TODAS LAS COMP.</small>
             </button>
             <button type="button" className="bp-comp" onClick={onComp} title={`Misma competición: ${f.competition}${compEs !== f.competition ? ` (${compEs})` : ''} · ID ${f.league_id ?? '—'}. Clic para ver temporadas, partidos y aciertos.`}>
               <span className="lab">MISMA COMP.</span>
               <b className={`pct ${pctClass(r.crit?.avg ?? null)}`}>{r.crit?.avg == null ? '—' : `${Math.round(r.crit.avg * 100)}%`}</b>
-              <small className="nm">{competitionShort(f.league_id, f.competition)}</small>
+              <small className="nm">{competitionShort(f.league_id, f.competition).toUpperCase()}</small>
             </button>
           </div>
           <div className="bp-crit-foot">

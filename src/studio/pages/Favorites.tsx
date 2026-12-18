@@ -48,7 +48,9 @@ export function favoritesPlan(list: StudioFixture[], kindOf: (id: number | null 
 }
 
 export function Favorites({ vip = false }: { vip?: boolean } = {}) {
-  const { favFixtures: allFav, favTeams, toggleFavTeam, updateFavFixtures, profile, user, notify } = useStudio();
+  const { favFixtures: allFav, favTeams, toggleFavTeam, updateFavFixtures, profile, user, notify, syncFavorites } = useStudio();
+  // Al abrir la sección se trae la lista del servidor (sin consultas a API-Football).
+  useEffect(() => { syncFavorites(); }, [syncFavorites]);
   const [tab, setTab] = useState<'next' | 'hist' | 'teams'>('next');
   const [busy, setBusy] = useState('');
   const [version, setVersion] = useState(0);

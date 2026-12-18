@@ -1,0 +1,85 @@
+// Favoritos en el servidor: el backend decide de quién es la lista con el correo verificado de la sesión.
+// Este código no envía ningún correo ni identificador de dueño. Sin sesión con correo (o con un backend anterior)
+// todo sigue como antes: la lista vive solo en este navegador.
+// Reglas: una lista vacía nunca borra nada; los borrados se envían uno por uno; solo un «agregar» crea un favorito.
+import { REAL_API_BASE } from '../realApi';
+import type { StudioFixture } from './data';
+import type { FavTeam } from './store';
+import { DEFAULT_MARKET, mergeDuplicates } from './favorites';
+
+export type ServerFavorites = { enabled: boolean; shared: boolean; revision: number; fixtures: StudioFixture[]; teams: FavTeam[]; removed: string[] };
+export const NO_SERVER: ServerFavorites = { enabled: false, shared: false, revision: 0, fixtures: [], teams: [], removed: [] };
+export type FavChange = { kind: 'fixture' | 'team'; item: StudioFixture | FavTeam; add?: true };
+export type FavChanges = { upserts: FavChange[]; removes: string[] };
+
+/** Un favorito por partido del proveedor y mercado (igual que en este navegador); un equipo por su id. */
+export const fixtureKey = (f: StudioFixture) => `fixture:${f.id}:${f.pick?.marketId ?? DEFAULT_MARKET}`;
+export const teamKey = (t: FavTeam) => `team:${t.id}`;
+const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
+
+/** Cambios explícitos entre dos versiones de la lista de este navegador. */
+export function diffLists<T extends StudioFixture | FavTeam>(kind: FavChange['kind'], keyOf: (x: T) => string, before: T[], after: T[]): FavChanges {
+  const old = new Map(before.map(x => [keyOf(x), x]));
+  const now = new Set(after.map(keyOf));
+  const upserts: FavChange[] = [];
+  for (const x of after) {
+    const prev = old.get(keyOf(x));
+    if (!prev) upserts.push({ kind, item: x, add: true });
+    else if (!same(prev, x)) upserts.push({ kind, item: x });
+  }
+  return { upserts, removes: [...old.keys()].filter(k => !now.has(k)) };
+}
+export const joinChanges = (...all: FavChanges[]): FavChanges => ({ upserts: all.flatMap(c => c.upserts), removes: all.flatMap(c => c.removes) });
+export const isEmpty = (c: FavChanges) => !c.upserts.length && !c.removes.length;
+
+/**
+ * Une lo de este navegador con la lista del servidor sin borrar nada del servidor:
+ * - lo que está en ambos se une (todas las estrategias, primera selección del servidor);
+ * - lo que solo está acá se sube, salvo que otra sesión lo haya borrado (ese borrado gana);
+ * - lo que solo está en el servidor se agrega acá. Una lista local vacía no cambia el servidor.
+ */
+export function mergeWithServer(server: ServerFavorites, fixtures: StudioFixture[], teams: FavTeam[]): { fixtures: StudioFixture[]; teams: FavTeam[]; upload: FavChanges } {
+  const removed = new Set(server.removed);
+  const upload: FavChanges = { upserts: [], removes: [] };
+  const outF = [...server.fixtures];
+  const byKey = new Map(outF.map((f, i) => [fixtureKey(f), i]));
+  for (const f of mergeDuplicates(fixtures)) {
+    const k = fixtureKey(f);
+    const i = byKey.get(k);
+    if (i == null) {
+      if (removed.has(k)) continue;
+      byKey.set(k, outF.length); outF.push(f);
+      upload.upserts.push({ kind: 'fixture', item: f, add: true });
+      continue;
+    }
+    const joined = mergeDuplicates([outF[i], f])[0];
+    if (!same(joined, outF[i])) { outF[i] = joined; upload.upserts.push({ kind: 'fixture', item: joined }); }
+  }
+  const outT = [...server.teams];
+  const teamKeys = new Set(outT.map(teamKey));
+  for (const t of teams) {
+    const k = teamKey(t);
+    if (teamKeys.has(k) || removed.has(k)) continue;
+    teamKeys.add(k); outT.push(t);
+    upload.upserts.push({ kind: 'team', item: t, add: true });
+  }
+  return { fixtures: outF, teams: outT, upload };
+}
+
+const PATH = '/api/v1/betpractice/favorites';
+function parse(b: unknown): ServerFavorites {
+  const x = b as Partial<ServerFavorites> | null;
+  if (!x || x.enabled !== true || !Array.isArray(x.fixtures) || !Array.isArray(x.teams)) return NO_SERVER;
+  return { enabled: true, shared: x.shared === true, revision: Number(x.revision) || 0, fixtures: x.fixtures, teams: x.teams, removed: Array.isArray(x.removed) ? x.removed : [] };
+}
+async function call(path: string, init?: RequestInit): Promise<ServerFavorites> {
+  const r = await fetch(`${REAL_API_BASE}${path}`, { credentials: 'include', cache: 'no-store', signal: AbortSignal.timeout(10_000), ...init });
+  // Sin sesión, sin correo verificado o backend anterior: no hay lista en el servidor. Otro fallo se reintenta.
+  if (!init && [401, 403, 404].includes(r.status)) return NO_SERVER;
+  if (!r.ok) throw new Error(`Estado ${r.status}`);
+  return parse(await r.json());
+}
+export const favoritesApi = {
+  load: () => call(PATH),
+  send: (c: FavChanges) => call(`${PATH}/changes`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(c) }),
+};
