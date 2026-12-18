@@ -174,7 +174,11 @@ html:has(.bp-help-btn){overflow-y:scroll} /* si al abrir hiciera falta la barra 
 
 /* ---------- favoritos: misma fila ---------- */
 .studio .bp-content.bp-favs{border-left:0;min-height:0}.studio .bp-favs .bp-head{top:var(--top)!important}
-.studio .bp-fav{padding-top:10px}.studio .bp-fav .bp-mrow{border-bottom:0}.studio .bp-fav-meta{padding:0 var(--pad)}
+/* Cada partido son dos recuadros cerrados: la franja de la estrategia y, debajo de su línea, las siete celdas. Los separadores
+   van de línea a línea, como en la tabla principal, y la tabla cierra a izquierda y derecha. El alto total no cambia
+   (los 10 px que la franja tenía arriba se reparten: 5 arriba, 4 abajo y 1 de la línea). */
+.studio .bp-fav{padding-top:0}.studio .bp-fav .bp-mrow{border-top:1px solid var(--line);border-bottom:0}.studio .bp-fav-meta{padding:5px var(--pad) 4px}
+.studio .bp-favs .bp-table{border-inline:1px solid var(--line);margin-inline:-1px}
 
 /* ---------- ventanas ---------- */
 .studio .bp-modal{border-radius:10px;border-color:var(--line2);background:#0e0e0f}

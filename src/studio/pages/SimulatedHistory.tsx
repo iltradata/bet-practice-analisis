@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { houseOf, htText, loadSimulated, sections, SOURCE_LABEL, stepText, usd, type SimAnswer, type SimCheck, type SimOperation, type SimSummary } from '../simulated';
 import { dateTime, stamp } from '../ui';
+import { BankChart } from './BankChart';
 
 const REFRESH_MS = 30_000; // solo relee el servidor; nunca consulta a API-Football
 const STATE_CLASS: Record<string, string> = { GANADA: 'w', PERDIDA: 'l', APOSTADA: 'd', PENDIENTE: 'd', 'NO APOSTADA': 'd', ANULADA: 'd', 'EN OBSERVACIÓN': 'd' };
@@ -57,7 +58,7 @@ export function SimulatedView({ answer }: { answer: SimAnswer | null }) {
         <div className="bp-kpi"><span>Consultas del módulo</span><b>{d.consumption.today}</b><small>hoy · {d.consumption.total} en total</small></div>
       </div>
 
-      <div className="bp-box" style={{ marginTop: 12 }}><h4>Evolución del bankroll</h4><BankCurve start={Number(d.bank_start)} points={d.evolution.map(e => Number(e.bank))} /></div>
+      <BankChart data={d} />
 
       <OpsTable title="Operaciones apostadas" empty="No hay apuestas abiertas." ops={s.placed} />
       <OpsTable title="Operaciones pendientes" empty="Nada pendiente de liquidar." ops={s.pending} />
@@ -148,24 +149,5 @@ function Trace({ op }: { op: SimOperation }) {
       </div></>}
       {steps.length > 0 && <><h5>Recorrido</h5><ul>{steps.map((s, i) => <li key={i}><span className="bp-muted">{exactTime(s.at)}</span> {stepText(s)}</li>)}</ul></>}
     </details>
-  );
-}
-
-function BankCurve({ start, points }: { start: number; points: number[] }) {
-  if (!points.length) return <p className="bp-note">El gráfico aparece con la primera apuesta liquidada.</p>;
-  const values = [start, ...points];
-  const w = 600; const h = 200; const pad = 28;
-  const min = Math.min(...values); const max = Math.max(...values);
-  const x = (i: number) => pad + (i / (values.length - 1)) * (w - pad * 2);
-  const y = (v: number) => h - pad - ((v - min) / (max - min || 1)) * (h - pad * 2);
-  const d = values.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
-  return (
-    <svg viewBox={`0 0 ${w} ${h}`} style={{ width: '100%', height: 'auto' }} role="img" aria-label="Evolución del bankroll">
-      <line x1={pad} x2={w - pad} y1={y(start)} y2={y(start)} stroke="#2a323d" />
-      <path d={d} fill="none" stroke="#3fb6ff" strokeWidth={2} />
-      {values.map((v, i) => <circle key={i} cx={x(i)} cy={y(v)} r={4} fill="#3fb6ff" stroke="#0d0d0d" strokeWidth={2}><title>{usd(v)}</title></circle>)}
-      <text x={4} y={y(max) - 6} fill="#8b949e" fontSize={11}>{usd(max)}</text>
-      <text x={4} y={y(min) + 14} fill="#8b949e" fontSize={11}>{usd(min)}</text>
-    </svg>
   );
 }
