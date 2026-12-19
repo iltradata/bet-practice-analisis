@@ -14,6 +14,8 @@ export type HistMatch = {
   away: HistTeam;
   ft: { home: number; away: number };
   ht: { home: number; away: number } | null;
+  /** Por qué no hay HT utilizable (completeHistory): no publicado, copias que discrepan o HT mayor que el final. */
+  htIssue?: 'missing' | 'conflict' | 'over_ft';
   leagueId: number;
   season: number;
 };

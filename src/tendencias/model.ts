@@ -49,7 +49,7 @@ export function rowsFromHistory(index: TeamIndex, teamId: number, before: number
 const FRIENDLY = /friendl|amistos/i;
 /** Partidos de todas las competiciones según el análisis guardado del Escáner: sus últimos 20 generales y sus últimos 10
  *  en la condición que el equipo tiene en ese partido. Los 10 solo completan esa condición; no entran en «General». */
-export function rowsFromAnalysis(a: RealAnalysis | null | undefined, side: Side, teamName: string): { all: Row[]; home: Row[]; away: Row[] } {
+export function rowsFromAnalysis(a: RealAnalysis | null | undefined, side: Side, teamName: string, unverified: (id: number) => boolean = () => false): { all: Row[]; home: Row[]; away: Row[] } {
   const venue = new Map<number, Side>();
   for (const r of a?.audit ?? []) if (r.scope === side && r.fixture_id != null && r.venue) venue.set(r.fixture_id, r.venue as Side);
   const read = (key: string): Row[] => {
@@ -58,7 +58,7 @@ export function rowsFromAnalysis(a: RealAnalysis | null | undefined, side: Side,
       const v = venue.get(m.fixture_id) ?? (m.home_team === teamName ? 'home' : m.away_team === teamName ? 'away' : null);
       if (!v || out.has(m.fixture_id) || FRIENDLY.test(m.league_name ?? '') || m.fulltime_home == null || m.fulltime_away == null) continue;
       out.set(m.fixture_id, makeRow({ id: m.fixture_id, t: Date.parse(m.date), date: m.date, competition: m.league_name ?? null }, v === 'home',
-        v === 'home' ? m.away_team : m.home_team, { home: m.fulltime_home, away: m.fulltime_away }, { home: m.halftime_home, away: m.halftime_away }));
+        v === 'home' ? m.away_team : m.home_team, { home: m.fulltime_home, away: m.fulltime_away }, unverified(m.fixture_id) ? null : { home: m.halftime_home, away: m.halftime_away }));
     }
     return [...out.values()].sort((x, y) => y.t - x.t);
   };

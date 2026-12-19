@@ -1,5 +1,6 @@
 // Las seis vistas de TENDENCIAS. Solo dibujan lo que calcula model.ts; no leen datos por su cuenta.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { StreakGap } from '../studio/completeHistory';
 import { shortDate } from '../studio/ui';
 import {
   AVERAGE, MARKET, MARKETS, MIN_LEAGUE, ROLLING, WINDOWS, avg, first, freq, gaps, leagueFreq, leagueMean, mean, rate, rolling, second, streak, strengths, total,
@@ -10,7 +11,7 @@ import { ALIGN_FLOOR, COMBO_WINDOW, coincidences } from './ranking';
 export const VIEWS = [['resumen', 'Resumen'], ['mercados', 'Mercados'], ['condicion', 'Local y visitante'], ['evolucion', 'Evolución y rachas'], ['tiempos', 'Tiempos y minutos'], ['partidos', 'Partidos']] as const;
 export type View = (typeof VIEWS)[number][0];
 /** Un equipo con sus partidos ya filtrados por condición. `rows` no está recortado a la ventana. */
-export type Team = { side: Side; id: number; name: string; logo: string | null; every: Row[]; rows: Row[]; at: Record<Side, Row[]>; venue: 'all' | Side };
+export type Team = { side: Side; id: number; name: string; logo: string | null; every: Row[]; rows: Row[]; at: Record<Side, Row[]>; venue: 'all' | Side; /** Falta un partido reciente o su HT no es verificable: sin rachas vigentes. */ gap?: StreakGap | null };
 type Pair = readonly [Team, Team];
 
 const NA = 's/d';
@@ -97,7 +98,7 @@ function Summary({ teams, size, league, ranks }: { teams: Pair; size: Window; le
       <section className="td-card">
         <h3>Lectura rápida</h3><p className="td-sub">Frases armadas con los datos guardados; no son un pronóstico</p>
         <ul className="td-read">
-          {teams.map(t => { const s = notable(t, league); return <li key={t.side} className={t.side}><b>{t.name}</b>{s ? <>: {s.n} partidos seguidos{t.venue === 'all' ? '' : ` ${VENUE[t.venue]}`} con «{s.m.label}»{s.open ? ' (todos los que hay guardados)' : ''}.</> : ': sin rachas vigentes de 3 partidos o más.'}</li>; })}
+          {teams.map(t => { const s = t.gap ? null : notable(t, league); return <li key={t.side} className={t.side}><b>{t.name}</b>{s ? <>: {s.n} partidos seguidos{t.venue === 'all' ? '' : ` ${VENUE[t.venue]}`} con «{s.m.label}»{s.open ? ' (todos los que hay guardados)' : ''}.</> : t.gap ? ': racha vigente sin confirmar, falta actualizar el histórico.' : ': sin rachas vigentes de 3 partidos o más.'}</li>; })}
           <li>Más de 2,5 goles: {teams.map((t, i) => { const f = freq(cut[i], o25.test); return <span key={t.side}>{i ? ' y ' : ''}<b>{f.hits} de {f.n}</b> en {t.name}</span>; })}{base ? <>. En la competición: <b>{pc(rate(base))}</b> de {base.n} partidos.</> : '. Sin promedio de la competición.'}</li>
         </ul>
       </section>
@@ -259,7 +260,7 @@ function Streaks({ t, size }: { t: Team; size: number }) {
           <div className="td-streak" key={id}>
             <div><b>{m.label}</b><small>{all.hits}/{all.n}{rows.length > 5 && last.n ? <> · últ. 5: {last.hits}/{last.n}</> : null}</small></div>
             <span className="td-blocks">{old.map(r => { const v = m.test(r); return <i key={r.id} className={v == null ? 'na' : v ? 'y' : 'n'} title={`${shortDate(r.date)} · ${r.opponent} · ${r.gf}-${r.ga}${v == null ? ' · sin dato' : v ? ' · se cumplió' : ' · no se cumplió'}`} />; })}</span>
-            <div className="r">{now.n ? <><b className={now.on ? 'up' : ''}>{now.on ? (now.current === 1 ? 'Se dio en el último' : `${now.current} seguidos`) : `${now.current} sin darse`}</b><small>{now.open ? 'todos los guardados' : `máxima guardada: ${now.best}`}</small></> : <em>{NA}</em>}</div>
+            <div className="r">{t.gap ? <em title="Falta un partido reciente o su resultado HT no es verificable">sin confirmar</em> : now.n ? <><b className={now.on ? 'up' : ''}>{now.on ? (now.current === 1 ? 'Se dio en el último' : `${now.current} seguidos`) : `${now.current} sin darse`}</b><small>{now.open ? 'todos los guardados' : `máxima guardada: ${now.best}`}</small></> : <em>{NA}</em>}</div>
           </div>
         );
       })}

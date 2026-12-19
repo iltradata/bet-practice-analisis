@@ -107,8 +107,10 @@ export function isUpcoming(status: string, kickoffIso: string, now: number): boo
   const t = Date.parse(kickoffIso);
   return NOT_STARTED.has(status) && Number.isFinite(t) && t > now;
 }
+/** Una racha incompleta no es un dato: no cumple ningún límite (igual que cualquier otro valor ausente). */
+const known = (s: StreakValue | undefined) => (s && !s.incomplete ? s : undefined);
 /** Racha actual igual a la máxima del período (con al menos un acierto). */
-export const atItsMax = (s: StreakValue | undefined) => !!s && s.n > 0 && s.max > 0 && s.current === s.max;
+export const atItsMax = (s: StreakValue | undefined) => !!s && !s.incomplete && s.n > 0 && s.max > 0 && s.current === s.max;
 
 /** Filtros que realmente restringen: activos y con un límite (o la casilla / el selector marcados). */
 export function effectiveFilters(f: FilterState): string[] {
@@ -150,20 +152,21 @@ export function passes(row: FilterRow, f: FilterState): boolean {
       const v = !s ? null : side === 'home' ? shown(s.home, 2) : side === 'away' ? shown(s.away, 2) : side === 'n' ? s.nHome + s.nAway : shown(s.avg, 2);
       if (!inRange(v, rg)) return false;
     } else if (kind === 'k') {
-      const s = row.streaks.get(id);
+      const pair = row.streaks.get(id);
+      const s = { home: known(pair?.home), away: known(pair?.away) };
       if (side === 'atmax') {
         const mode = f.atMax[key] ?? 'none';
-        const h = atItsMax(s?.home); const a = atItsMax(s?.away);
+        const h = atItsMax(s.home); const a = atItsMax(s.away);
         // «Cualquiera» junto con la racha «Cualquiera de los dos»: el MISMO equipo debe cumplir el rango y estar en su máximo
         // (no se combina la racha actual del local con la máxima del visitante).
         const anyKey = `k:${id}:any`;
         const anyRg = keys.includes(anyKey) ? f.ranges[anyKey] : undefined;
         if (mode === 'any' && anyRg) {
-          if (!((h && inRange(s?.home.current, anyRg)) || (a && inRange(s?.away.current, anyRg)))) return false;
+          if (!((h && inRange(s.home?.current, anyRg)) || (a && inRange(s.away?.current, anyRg)))) return false;
         } else if (mode === 'home' ? !h : mode === 'away' ? !a : !(h || a)) return false;
       } else if (side === 'any') {
-        if (!(inRange(s?.home.current, rg) || inRange(s?.away.current, rg))) return false;
-      } else if (!inRange(side === 'home' ? s?.home.current : s?.away.current, rg)) return false;
+        if (!(inRange(s.home?.current, rg) || inRange(s.away?.current, rg))) return false;
+      } else if (!inRange(side === 'home' ? s.home?.current : s.away?.current, rg)) return false;
     } else if (kind === 'q') {
       if (!row.htN || !inRange(row.htN.home, rg) || !inRange(row.htN.away, rg)) return false;
     } else if (kind === 'e') {

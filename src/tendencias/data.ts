@@ -43,7 +43,10 @@ export function useCompetition(fx: StudioFixture) {
   const hist = useHistories(keys, 'never');
   const saved = keys.map(k => ({ ...k, h: hist.histories.get(`${k.leagueId}:${k.season}`) }));
   const ready = saved.filter(s => s.h);
+  const reviews = useMemo(() => keys.map(k => hist.reviews.get(`${k.leagueId}:${k.season}`)), [keys, hist.reviews]);
   return {
+    /** Revisión de cada temporada: qué partido reciente falta o no tiene HT verificable. */
+    reviews,
     kind, matches: hist.matches, loading: !kind || hist.pending > 0 || keys.some(k => !hist.status.has(`${k.leagueId}:${k.season}`)),
     seasons: ready.map(s => s.season), missing: hist.pending ? [] : saved.filter(s => !s.h).map(s => s.season),
     /** Fecha de la copia de la temporada del partido: los partidos jugados después todavía no están. */

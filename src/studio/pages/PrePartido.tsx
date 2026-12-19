@@ -3,7 +3,7 @@
 // Para no gastar consultas, solo se calculan las ligas elegidas (países, ligas o favoritas del perfil).
 import { Fragment, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { realApi, statusKind, type RealAnalysis, type RealOdds } from '../../realApi';
-import { cachedOdds, cachedScanner, inspectPlan, isCachedLocally, loadFixtures, loadLeagues, loadOdds, loadScanner, renewHistory, restoreOdds, savedDate, savedOdds, savedScanners, useFixtures, useHistories, type Saved, type StudioFixture } from '../data';
+import { cachedOdds, cachedScanner, inspectPlan, isCachedLocally, loadFixtures, loadLeagues, loadOdds, loadScanner, renewHistory, restoreOdds, savedDate, savedEvidence, savedOdds, savedScanners, useFixtures, useHistories, type Saved, type StudioFixture } from '../data';
 import { METHODOLOGY, archiveCompetition, prefetchOdds, type CompetitionSnapshot } from '../central';
 import { parseUsage, refreshUsage } from '../usage';
 import { planDay, runDay, splitDay, summarize, withHistories, type CompetitionKind, type DayPlan, type DayProgress, type DayWork } from '../dayAnalysis';
@@ -12,10 +12,11 @@ import {
   type HistMatch, type MarketEstimate, type RealOddsProfile, type SampleMode, type TeamIndex, type VenueSel,
 } from '../engine';
 import {
-  STAT_BY_ID, STREAK_BY_ID, criteriaFor, marketOrDefault, statFor, statLevel, streakFor, streakInCompetition, htOverLastN,
+  STAT_BY_ID, STREAK_BY_ID, competitionSample, criteriaFor, marketOrDefault, statFor, statLevel, streakFor, streakInCompetition, htOverLastN,
   type CriteriaResult, type CriteriaSet, type HtForm, type StreakKind, type StreakValue,
   SEVEN_CRITERIA, STANDARD_CRITERIA, competitionSeasons,
 } from '../prematch';
+import { INCOMPLETE_STREAK, scannerMissing, scannerUnverified, streakGap, type HistoryReview, type StreakGap } from '../completeHistory';
 import { HOUSE_LOGOS } from '../houseLogos';
 import { MatchFinder, type FindItem } from './MatchFinder';
 import { extraRange, type Findable } from '../matchFinder';
@@ -65,9 +66,11 @@ const pctClass = (v: number | null) => (v == null ? '' : v >= 0.7 ? 'g' : v >= 0
 type RowContext = {
   index: TeamIndex; status: Map<string, string>; profile: RealOddsProfile; user: UserProfile;
   kind: CompetitionKind; universe: StreakUniverse; critSet: CriteriaSet;
+  /** Revisión de cada temporada guardada: permite saber si una racha está completa. */
+  reviews?: Map<string, HistoryReview>;
 };
 /** Todas las columnas de un partido a partir de los históricos cargados (misma cuenta en Pre partido y en Favoritos). */
-export function computeRow(f: StudioFixture, { index, status, profile, user, kind, universe, critSet }: RowContext): Row {
+export function computeRow(f: StudioFixture, { index, status, profile, user, kind, universe, critSet, reviews }: RowContext): Row {
   const row: Row = emptyRow(f);
   const h = f.home_team.id; const a = f.away_team.id; const season = f.league_season;
   if (h == null || a == null || season == null || f.league_id == null) return row;
@@ -86,9 +89,17 @@ export function computeRow(f: StudioFixture, { index, status, profile, user, kin
   const streakOfTeam = (team: number, role: 'home' | 'away', k: StreakKind) => universe === 'competition'
     ? streakInCompetition(index, team, compSeasons, t, k)
     : streakFor(index, team, role, role === 'home' ? skOpts.homeAs : skOpts.awayAs, skOpts.sample, t, season, k);
+  const gapOf = (team: number, role: 'home' | 'away'): { incomplete?: StreakGap } => {
+    const sample = universe === 'competition' ? competitionSample(index, team, compSeasons, t)
+      : teamSample(index, team, role === 'home' ? skOpts.homeAs : skOpts.awayAs, skOpts.sample, t, season);
+    const seasons = universe === 'competition' ? compSeasons : seasonsFor(skOpts.sample, season);
+    const gap = streakGap(sample, team, t, seasons.map(s => reviews?.get(`${f.league_id}:${s}`)));
+    return gap ? { incomplete: gap } : {};
+  };
+  const gapH = gapOf(h, 'home'); const gapA = gapOf(a, 'away');
   for (const kid of TABLE_STREAKS) {
     const k = STREAK_BY_ID.get(kid); if (!k) continue;
-    row.streaks.set(kid, { home: streakOfTeam(h, 'home', k), away: streakOfTeam(a, 'away', k) });
+    row.streaks.set(kid, { home: { ...streakOfTeam(h, 'home', k), ...gapH }, away: { ...streakOfTeam(a, 'away', k), ...gapA } });
   }
   row.htf = { home: htOverLastN(index, h, compSeasons, t), away: htOverLastN(index, a, compSeasons, t) };
   const htKind = STREAK_BY_ID.get('ht_under0.5');
@@ -255,11 +266,11 @@ export function PrePartido({ route }: { route: Route }) {
     const out = new Map<number, Row>();
     for (const f of base) {
       out.set(f.id, scopeIds.has(f.id)
-        ? computeRow(f, { index: indexFor(f), status: hist.status, profile, user, kind: kindOf(f.league_id), universe, critSet })
+        ? computeRow(f, { index: indexFor(f), status: hist.status, profile, user, kind: kindOf(f.league_id), universe, critSet, reviews: hist.reviews })
         : emptyRow(f));
     }
     return out;
-  }, [base, scope, hist.status, indexFor, profile, user, critSet, kindOf, universe]);
+  }, [base, scope, hist.status, hist.reviews, indexFor, profile, user, critSet, kindOf, universe]);
 
   // Con los históricos completos, el resultado de MISMA COMPETICIÓN de los partidos analizados queda archivado con su muestra.
   // Siempre los siete criterios equiponderados, sin depender del perfil elegido. No consulta nada.
@@ -888,6 +899,25 @@ export function SearchList({ items, selected, onToggle }: { items: { id: string;
   );
 }
 
+/** Aviso de la fila cuando la racha no puede darse por actual, o cuando el ESCÁNER guardado es anterior a un partido ya jugado. */
+export function IncompleteNotice({ r, scanner }: { r: Row; scanner: RealAnalysis | null }) {
+  const s = [...r.streaks.values()][0];
+  const sides = s ? ([['Local', s.home.incomplete], ['Visitante', s.away.incomplete]] as const).filter(([, g]) => g) : [];
+  const { late, doubtful } = useMemo(() => (r.saved ? { late: [], doubtful: [] } : {
+    late: scannerMissing(savedEvidence(), scanner, [r.fx.home_team.id, r.fx.away_team.id], Date.parse(r.fx.date)),
+    doubtful: scannerUnverified(savedEvidence(), scanner),
+  }), [r, scanner]);
+  if (!sides.length && !late.length && !doubtful.length) return null;
+  const why = (g: StreakGap) => (g.unresolved.length ? `sin resultado HT verificable: ${g.unresolved.slice(0, 5).map(m => `${shortDate(m.date)} (ID ${m.id})`).join(', ')}${g.unresolved.length > 5 ? ` y ${g.unresolved.length - 5} más` : ''}` : `sin partidos guardados desde el ${g.uncovered}`);
+  return (
+    <div className="bp-incomplete" role="note">
+      {sides.length > 0 && <span title={sides.map(([side, g]) => `${side}: ${why(g!)}`).join('\n')}><b>{INCOMPLETE_STREAK}</b>{sides.map(([side, g]) => <span key={side}> · {side}: {g!.lastValid ? `último partido válido ${shortDate(g!.lastValid)}` : 'sin partidos válidos'}</span>)}</span>}
+      {late.length > 0 && <span title={late.map(m => `${shortDate(m.date)} (ID ${m.id})`).join(', ')}>ESCÁNER guardado antes de {late.length === 1 ? 'un partido ya jugado' : `${late.length} partidos ya jugados`}</span>}
+      {doubtful.length > 0 && <span title={doubtful.map(m => `${shortDate(m.date)} (ID ${m.id})`).join(', ')}>ESCÁNER incluye {doubtful.length === 1 ? 'un partido' : `${doubtful.length} partidos`} con HT no verificable</span>}
+    </div>
+  );
+}
+
 export function MatchRow({ r, cols, markets, stats, streaks, htMin, universe, fav, favTitle, onFav, best, scanner, scannerSavedAt, onScanner, inScope, pending, onMatches, onSample, onComp, onOpen, show, noOdds, lastOdd, found }: {
   /** Marcado por el buscador. */ found?: boolean;
   show: { ppg: boolean; book: boolean; value: boolean }; r: Row; cols: string; markets: string[]; stats: string[]; streaks: string[]; htMin: number | null; universe: StreakUniverse; fav: boolean; favTitle?: string; onFav: () => void;
@@ -965,7 +995,7 @@ export function MatchRow({ r, cols, markets, stats, streaks, htMin, universe, fa
       {streaks.map(id => {
         const s = r.streaks.get(id);
         if (!s) return <div key={id} className="bp-stk"><span /><span className="bp-muted">—</span></div>;
-        const cell = (v: StreakValue) => <><b className={v.n === 0 ? '' : v.current === 0 ? 'zero' : v.current >= 3 || v.current === v.max ? 'hot' : ''}>{v.n ? v.current : '—'}</b> <em>(máx {v.max})</em></>;
+        const cell = (v: StreakValue) => v.incomplete ? <><b title={`Racha hasta el último partido verificado: ${v.current}`}>—</b> <em>(máx {v.max})</em></> : <><b className={v.n === 0 ? '' : v.current === 0 ? 'zero' : v.current >= 3 || v.current === v.max ? 'hot' : ''}>{v.n ? v.current : '—'}</b> <em>(máx {v.max})</em></>;
         return <div key={id} className="bp-stk"><span>L</span><span>{cell(s.home)}</span><span>V</span><span>{cell(s.away)}</span></div>;
       })}
       {(() => {
@@ -1003,6 +1033,7 @@ export function MatchRow({ r, cols, markets, stats, streaks, htMin, universe, fa
         </div>
         );
       })()}
+      <IncompleteNotice r={r} scanner={scanner === 'error' ? null : scanner} />
     </div>
   );
 }

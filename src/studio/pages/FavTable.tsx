@@ -84,9 +84,9 @@ export function FavTable({ items, version, result }: { items: StudioFixture[]; v
     const preset = originsOf(f)[0]?.preset;
     return [f.id, rowFor(f, computeRow(f, {
       index: leagueIndex(indexes, f.league_id), status: hist.status, profile, user, kind: kindOf(f.league_id),
-      universe: preset?.streakUniverse ?? 'profile', critSet: preset?.criteriaId === SEVEN_CRITERIA_ID ? SEVEN_CRITERIA : criteria ?? STANDARD_CRITERIA,
+      universe: preset?.streakUniverse ?? 'profile', critSet: preset?.criteriaId === SEVEN_CRITERIA_ID ? SEVEN_CRITERIA : criteria ?? STANDARD_CRITERIA, reviews: hist.reviews,
     }))];
-  })), [items, limit, indexes, hist.status, profile, user, criteria, kindOf]);
+  })), [items, limit, indexes, hist.status, hist.reviews, profile, user, criteria, kindOf]);
 
   const main = MARKET_BY_ID.get(DEFAULT_MARKET)!;
   const analysisOf = (f: StudioFixture) => favAnalysis(f, scan.get(f.id));

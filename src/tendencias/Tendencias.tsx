@@ -1,7 +1,8 @@
 // TENDENCIAS DE LOS EQUIPOS. Módulo independiente: cálculos en model.ts, lectura en data.ts, vistas en views.tsx y estilos propios (.td-…).
 // Muestra frecuencias históricas de partidos guardados. No consulta a API-Football ni tiene botones que lo hagan.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { StudioFixture } from '../studio/data';
+import { savedEvidence, type StudioFixture } from '../studio/data';
+import { INCOMPLETE_STREAK, analysisGap, streakGap } from '../studio/completeHistory';
 import { buildTeamIndex } from '../studio/engine';
 import { competitionEs, countryEs } from '../studio/competitions';
 import { Logo, dateKey, dateTime, hour, shiftDate, shortDate, type Route } from '../studio/ui';
@@ -209,13 +210,14 @@ function Analysis({ fx, nav, first, onNav }: { fx: StudioFixture; nav: Nav; firs
       const base = { side, id, venue, name: known?.name ?? orig.name, logo: known?.logo ?? orig.logo ?? null };
       if (universe === 'competition') {
         const every = rowsFromHistory(index, id, before, compName), at = { home: byVenue(every, 'home'), away: byVenue(every, 'away') };
-        return { ...base, every, at, rows: venue === 'all' ? every : at[venue] };
+        return { ...base, every, at, rows: venue === 'all' ? every : at[venue], gap: streakGap(index.get(id) ?? [], id, before, comp.reviews) };
       }
-      const r = rowsFromAnalysis(saved.a, side, orig.name);
-      return { ...base, every: r.all, at: { home: r.home, away: r.away }, rows: venue === 'all' ? r.all : r[venue] };
+      const r = rowsFromAnalysis(saved.a, side, orig.name, x => savedEvidence().unverified(x));
+      return { ...base, every: r.all, at: { home: r.home, away: r.away }, rows: venue === 'all' ? r.all : r[venue], gap: analysisGap(savedEvidence(), saved.a, side, id, before) };
     };
     return [team('home'), team('away')] as const;
-  }, [fx, index, saved.a, ids, cond, universe, names, before, compName]);
+  }, [fx, index, saved.a, ids, cond, universe, names, before, compName, comp.reviews]);
+  const incomplete = teams.filter(t => t.gap);
   const ranks = useMemo(() => teams.map(t => (universe !== 'competition' ? []
     : ranking(new Map([...names.keys()].map(id => [id, byVenue(rowsFromHistory(index, id, before), t.venue).slice(0, size)])), t.id))), [teams, names, index, before, size, universe]);
 
@@ -254,6 +256,7 @@ function Analysis({ fx, nav, first, onNav }: { fx: StudioFixture; nav: Nav; firs
       {loading ? <Empty title="Leyendo los datos guardados…" />
         : empty ? <Empty title="Sin partidos guardados para estos equipos">{universe === 'all' ? 'Este partido no tiene un análisis guardado del Escáner. Probá con «Esta competición».' : 'Esta competición no tiene partidos guardados de estos equipos. Probá con «Todas».'}</Empty>
           : <>
+            {incomplete.length > 0 && <p className="td-incomplete" role="note"><b>{INCOMPLETE_STREAK}</b>{incomplete.map(t => <span key={t.side}> · {t.name}: {t.gap?.lastValid ? `último partido válido ${shortDate(t.gap.lastValid)}` : 'sin partidos válidos'}</span>)}</p>}
             <Warnings teams={teams} size={view === 'mercados' ? 20 : size} view={view} seasons={universe === 'competition' ? comp.missing : []} league={league} cup={comp.kind === 'cup'} />
             <Views view={view} teams={teams} size={size} league={league} ranks={ranks} />
           </>}

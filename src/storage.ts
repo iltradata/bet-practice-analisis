@@ -74,6 +74,20 @@ export function mergeById<T extends { id: number }>(existing: T[], incoming: T[]
   return [...merged.values()];
 }
 
+/** Registros cuya clave empieza con `prefix`, de a tramos para no cargar todo junto (solo lectura). */
+export async function eachValue<T>(store: StoreName, prefix: string, use: (key: string, value: T) => void, size = 200): Promise<void> {
+  const db = await getDatabase();
+  const end = `${prefix}\uffff`;
+  for (let from = prefix, open = false; ;) {
+    const range = IDBKeyRange.bound(from, end, open);
+    const tx = db.transaction(store);
+    const [keys, values] = await Promise.all([tx.store.getAllKeys(range, size), tx.store.getAll(range, size)]);
+    keys.forEach((k, i) => use(String(k), values[i] as T));
+    if (keys.length < size) return;
+    from = String(keys[keys.length - 1]); open = true;
+  }
+}
+
 /** Claves de un almacén (solo lectura). */
 export async function listKeys(store: StoreName): Promise<string[]> {
   try { return (await (await getDatabase()).getAllKeys(store)).map(String); } catch { return []; }

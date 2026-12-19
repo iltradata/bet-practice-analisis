@@ -4,13 +4,14 @@
 // a API-Football solo si tampoco lo tiene vigente. «Vencido» no es «borrado»: lo guardado se muestra con su fecha.
 // Además: un solo pedido en curso por dato y una cola con concurrencia limitada.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { getValue, setValue } from '../storage';
+import { eachValue, getValue, setValue } from '../storage';
 import { REAL_API_BASE, REAL_TIMEZONE, RealApiError, realApi, type RealAnalysis, type RealFixture, type RealOdds, type RealFixtureStats } from '../realApi';
 import type { HistMatch } from './engine';
 import type { FavOrigin } from './favorites';
 import type { DayPlan, SavedState } from './dayAnalysis';
 import { trace } from './trace';
 import { centralPaused, centralRead } from './central';
+import { Evidence, SPAN as PLAYED, completeHistory, type HistoryReview } from './completeHistory';
 import { analysisFinals, missingFinals, rebuildStats, type RebuiltStats } from './rebuiltStats';
 
 export type StudioFixture = RealFixture & {
@@ -243,6 +244,49 @@ export async function rebuiltStats(fx: StudioFixture, analysis: RealAnalysis): P
   return { value: rebuildStats(analysis, fx.home_team, fx.away_team, finals), unsure: missing().length > 0 && centralPaused() };
 }
 
+// ---------- lo ya guardado que completa los históricos ----------
+/** Listas diarias y análisis del Escáner guardados. Solo lectura: completar un histórico nunca consulta a API-Football. */
+const evidence = new Evidence();
+let evidenceRev = 0;
+const evidenceListeners = new Set<() => void>();
+let evidenceTimer: ReturnType<typeof setTimeout> | undefined;
+/** Avisa a las pantallas abiertas, agrupando los cambios seguidos (p. ej. durante ANALIZAR). */
+const evidenceChanged = () => {
+  evidenceRev++;
+  evidenceTimer ??= setTimeout(() => { evidenceTimer = undefined; for (const f of evidenceListeners) f(); }, 800);
+};
+const EVIDENCE_DAYS = 14;
+const colombiaDay = (t: number) => new Date(t - 5 * 3600_000).toISOString().slice(0, 10);
+let evidenceReady: Promise<void> | undefined;
+/** Lee una vez lo guardado en este navegador y, de los últimos días, las listas más completas de la copia central. */
+function prepareEvidence(): Promise<void> {
+  return evidenceReady ??= (async () => {
+    const at = new Map<string, number>();
+    try { await Promise.all([
+      eachValue<DayEntry>('cache', 'real-fixtures-', (key, e) => {
+        const date = key.slice(14); const when = Date.parse(e?.updatedAt ?? '');
+        if (e?.items && evidence.addList(date, e.items, when)) at.set(date, when);
+      }),
+      eachValue<{ data?: RealAnalysis }>('cache', 'scan-', (_, e) => evidence.addScan(e?.data)),
+    ]); } catch { /* sin IndexedDB: se usa lo que llegue de la copia central */ }
+    evidenceRev++;
+    const now = Date.now();
+    // Una lista guardada cuando ya habían terminado todos los partidos de ese día no puede mejorar.
+    const days = Array.from({ length: EVIDENCE_DAYS + 1 }, (_, i) => colombiaDay(now - i * 24 * 3600_000))
+      .filter(d => (at.get(d) ?? 0) < Date.parse(`${d}T23:59:59-05:00`) + PLAYED);
+    const central = centralRead(days.map(d => ({ key: `real-fixtures-${d}`, at: at.get(d) }))).then(async docs => {
+      for (const [key, doc] of docs) {
+        const e = doc.value as DayEntry;
+        if (!e?.items?.length) continue;
+        remember(key.slice(14), e);
+        await setValue('cache', key, e).catch(() => undefined);
+      }
+    }).catch(() => undefined);
+    await Promise.race([central, new Promise(resolve => setTimeout(resolve, 5000))]);
+  })();
+}
+export const savedEvidence = () => evidence;
+
 const LEAGUES_SAVED_TTL = 30 * 24 * 3600_000;
 /** `saved` (predeterminado): vale la copia guardada aunque tenga más de un día. `only`: nunca consulta a API-Football. */
 export async function loadLeagues(saved: boolean | 'only' = true): Promise<LeagueInfo[]> {
@@ -277,7 +321,7 @@ const FIXTURES_TTL = 60_000;
 const fixturesMemory = new Map<string, DayEntry>();
 /** Inicio de cada partido visto: permite saber si un análisis guardado se hizo con el partido ya empezado. */
 const kickoffs = new Map<number, number>();
-const remember = (date: string, e: DayEntry) => { fixturesMemory.set(date, e); for (const f of e.items) kickoffs.set(f.id, Date.parse(f.date)); };
+const remember = (date: string, e: DayEntry) => { if (evidence.addList(date, e.items, Date.parse(e.updatedAt))) evidenceChanged(); fixturesMemory.set(date, e); for (const f of e.items) kickoffs.set(f.id, Date.parse(f.date)); };
 
 /** Inicio de partidos que no vienen de una jornada abierta (favoritos): decide si su análisis guardado puede cambiar. */
 export const noteKickoffs = (items: StudioFixture[]) => { for (const f of items) if (!kickoffs.has(f.id)) kickoffs.set(f.id, Date.parse(f.date)); };
@@ -376,6 +420,8 @@ export type HistoriesState = {
   pending: number;
   /** Fecha de la copia vencida más antigua que se está mostrando (null = todo vigente). */
   oldest: string | null;
+  /** Por temporada: qué se agregó a la copia guardada y qué no se pudo resolver. */
+  reviews: Map<string, HistoryReview>;
 };
 
 export function historyKey(leagueId: number, season: number) {
@@ -385,7 +431,15 @@ export function historyKey(leagueId: number, season: number) {
 export function useHistories(keys: { leagueId: number; season: number }[], network: HistoryNetwork = 'stale', version = 0): HistoriesState {
   const signature = useMemo(() => [...new Set(keys.map(k => historyKey(k.leagueId, k.season)))].sort().join(','), [keys]);
   const [histories, setHistories] = useState(new Map<string, LeagueHistory>());
-  const [status, setStatus] = useState(new Map<string, HistoryStatus>());
+  const [known, setStatus] = useState(new Map<string, HistoryStatus>());
+  const [rev, setRev] = useState(-1); // -1 = todavía no se leyó lo guardado que completa los históricos
+  useEffect(() => {
+    let alive = true;
+    const update = () => { if (alive) setRev(evidenceRev); };
+    evidenceListeners.add(update);
+    void prepareEvidence().then(update);
+    return () => { alive = false; evidenceListeners.delete(update); };
+  }, []);
   const [errors, setErrors] = useState(new Map<string, string>());
   const asked = useRef({ network, keys: new Map<string, Promise<LeagueHistory>>() }); // con `missing`, cada temporada se pide una sola vez
   useEffect(() => {
@@ -440,14 +494,28 @@ export function useHistories(keys: { leagueId: number; season: number }[], netwo
     const old = (signature ? signature.split(',') : []).map(k => histories.get(k)).filter((h): h is LeagueHistory => !!h && !fresh(h)).map(h => h.savedAt).sort();
     return old[0] ?? null;
   }, [histories, signature]);
+  // Todas las pantallas reciben la misma muestra: la copia guardada más los partidos terminados que le faltaban.
+  const done = useRef({ rev: -1, at: 0, map: new Map<LeagueHistory, ReturnType<typeof completeHistory<LeagueHistory>>>() });
+  const { completed, reviews } = useMemo(() => {
+    const now = Date.now();
+    if (done.current.rev !== rev || now - done.current.at > 10 * 60_000) done.current = { rev, at: now, map: new Map() };
+    const out = new Map<string, LeagueHistory>(); const notes = new Map<string, HistoryReview>();
+    if (rev >= 0) for (const [k, h] of histories) {
+      let c = done.current.map.get(h);
+      if (!c) done.current.map.set(h, c = completeHistory(h, evidence, now));
+      out.set(k, c.history); notes.set(k, c.review);
+    }
+    return { completed: out, reviews: notes };
+  }, [histories, rev]);
+  const status = useMemo(() => (rev >= 0 ? known : new Map([...known].map(([k, s]) => [k, s === 'ready' ? 'loading' as const : s]))), [known, rev]);
   const matches = useMemo(() => {
     const wanted = new Set(signature ? signature.split(',') : []);
     const out: HistMatch[] = [];
-    for (const [k, h] of histories) if (wanted.has(k)) out.push(...h.matches);
+    for (const [k, h] of completed) if (wanted.has(k)) out.push(...h.matches);
     return out;
-  }, [histories, signature]);
+  }, [completed, signature]);
   const pending = useMemo(() => [...status.entries()].filter(([k, s]) => s === 'loading' && signature.split(',').includes(k)).length, [status, signature]);
-  return { histories, status, errors, matches, pending, oldest };
+  return { histories: completed, status, errors, matches, pending, oldest, reviews };
 }
 
 /** Históricos guardados (acá o en la copia central). Lo que falte se informa en `missing` y solo se pide con `loadMissing`. */
@@ -465,7 +533,7 @@ type Entry<T> = { data: T; at: number };
 export type Saved<T> = { data: T; at: number; expired: boolean };
 /** Caché por partido: memoria → IndexedDB → copia central → backend, con un solo pedido en curso por partido.
  *  `accept`: si ya hay un registro, el nuevo solo lo reemplaza cuando devuelve true; si no, se conserva y se informa el error. */
-function fixtureCache<T>(lane: 'odds' | 'scan' | 'stats', expires: (e: Entry<T>, id: number) => number, fetch: (id: number) => Promise<T>, accept: (prev: T, next: T) => boolean = () => true) {
+function fixtureCache<T>(lane: 'odds' | 'scan' | 'stats', expires: (e: Entry<T>, id: number) => number, fetch: (id: number) => Promise<T>, accept: (prev: T, next: T) => boolean = () => true, onNew: (data: T) => void = () => undefined) {
   const mem = new Map<number, Entry<T>>();
   const fresh = (e: Entry<T> | null | undefined, id: number): e is Entry<T> => !!e && Date.now() < expires(e, id);
   const read = (id: number) => getValue<Entry<T> | null>('cache', `${lane}-${id}`, null).catch(() => null);
@@ -479,7 +547,7 @@ function fixtureCache<T>(lane: 'odds' | 'scan' | 'stats', expires: (e: Entry<T>,
       const doc = docs.get(`${lane}-${id}`);
       if (!doc || (prev?.data && !accept(prev.data, doc.value as T))) continue;
       const entry = { data: doc.value as T, at: doc.at };
-      mem.set(id, entry); out.set(id, entry); trace(lane, 'central');
+      mem.set(id, entry); out.set(id, entry); onNew(entry.data); trace(lane, 'central');
       await setValue('cache', `${lane}-${id}`, entry).catch(() => undefined);
     }
     return out;
@@ -498,6 +566,7 @@ function fixtureCache<T>(lane: 'odds' | 'scan' | 'stats', expires: (e: Entry<T>,
         try {
           const entry = { data: await queued(() => fetch(id)), at: Date.now() };
           if (prev?.data && !accept(prev.data, entry.data)) throw new RealApiError('El cálculo nuevo llegó incompleto: se conserva el análisis guardado.', 'provider');
+          onNew(entry.data);
           if (Date.now() < expires(entry, id)) {
             mem.set(id, entry);
             await setValue('cache', `${lane}-${id}`, entry).catch(() => undefined);
@@ -576,7 +645,7 @@ export function isAnalysisComplete(prev: RealAnalysis, next: RealAnalysis): bool
   });
 }
 const odds = fixtureCache<RealOdds>('odds', e => expiryOf(e.data.expires_at, e.at, ODDS_TTL), id => realApi.odds(id));
-const scans = fixtureCache<RealAnalysis>('scan', (e, id) => scannerExpiry(e.data, e.at, kickoffs.get(id)), id => realApi.analysis(id), isAnalysisComplete);
+const scans = fixtureCache<RealAnalysis>('scan', (e, id) => scannerExpiry(e.data, e.at, kickoffs.get(id)), id => realApi.analysis(id), isAnalysisComplete, a => { evidence.addScan(a); evidenceChanged(); });
 // Las estadísticas pendientes del proveedor no se guardan: se vuelven a pedir.
 const stats = fixtureCache<RealFixtureStats>('stats', (e, id) => (e.data.teams.some(t => t.availability_status === 'pending') ? 0 : (kickoffs.get(id) ?? Infinity) <= e.at ? Infinity : e.at + DAY), id => realApi.stats(id));
 

@@ -1,6 +1,7 @@
 // Cálculos del Pre partido: estadísticas por equipo, rachas (actual y máxima) y los siete criterios
 // del método del Escáner aplicados a los partidos de la liga ya descargados ("solo liga").
 // Todo sale de partidos reales finalizados; si falta un dato, ese partido no cuenta (nunca se rellena).
+import type { StreakGap } from './completeHistory';
 import { competitionSeasonsFor } from './dayAnalysis';
 import {
   MARKET_BY_ID, orient, teamSample, type HistMatch, type MarketDef, type Oriented, type SampleMode, type TeamIndex, type VenueSel,
@@ -101,7 +102,7 @@ export function defaultStreaks(mainMarket: string | undefined): string[] {
   return MARKET_STREAKS[mainMarket ?? ''] ?? ['ht_over0.5', 'ht_under0.5'];
 }
 
-export type StreakValue = { current: number; max: number; n: number };
+export type StreakValue = { current: number; max: number; n: number; /** La racha no puede darse por actual: falta un partido reciente o su HT no es verificable. */ incomplete?: StreakGap };
 /**
  * Racha de un equipo, siempre desde su propio punto de vista (sus goles = h, los del rival = a),
  * sea local o visitante en el partido analizado. Orden cronológico explícito (no depende del orden de la API).
@@ -128,8 +129,12 @@ const FINISHED = new Set(['FT', 'AET', 'PEN']);
  * Sin HT válido: no cuenta ni corta (streakOf). n = partidos con HT válido del equipo.
  */
 export function streakInCompetition(index: TeamIndex, teamId: number, seasons: number[], t: number, kind: StreakKind): StreakValue {
+  return streakOf(competitionSample(index, teamId, seasons, t), teamId, kind);
+}
+/** Partidos del equipo en el universo «misma competición». */
+export function competitionSample(index: TeamIndex, teamId: number, seasons: number[], t: number): HistMatch[] {
   const allowed = new Set(seasons);
-  return streakOf((index.get(teamId) ?? []).filter(m => m.t < t && allowed.has(m.season) && FINISHED.has(m.status)), teamId, kind);
+  return (index.get(teamId) ?? []).filter(m => m.t < t && allowed.has(m.season) && FINISHED.has(m.status));
 }
 export type HtForm = { hits: number; n: number };
 /**
