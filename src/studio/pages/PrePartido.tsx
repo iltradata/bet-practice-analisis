@@ -1,7 +1,7 @@
 // Pre partido: partidos del día con cuota justa, cuota de la casa, valor, estadísticas, rachas y criterios.
 // Los números salen de los históricos reales de cada liga (backend propio → API-Football con control de cuota).
 // Para no gastar consultas, solo se calculan las ligas elegidas (países, ligas o favoritas del perfil).
-import { Fragment, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
+import { Fragment, Suspense, lazy, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { realApi, statusKind, type RealAnalysis, type RealOdds } from '../../realApi';
 import { cachedOdds, cachedScanner, inspectPlan, isCachedLocally, loadFixtures, loadLeagues, loadOdds, loadScanner, renewHistory, restoreOdds, savedDate, savedEvidence, savedOdds, savedScanners, useFixtures, useHistories, type Saved, type StudioFixture } from '../data';
 import { METHODOLOGY, archiveCompetition, prefetchOdds, type CompetitionSnapshot } from '../central';
@@ -18,6 +18,8 @@ import {
 } from '../prematch';
 import { INCOMPLETE_STREAK, scannerMissing, scannerUnverified, streakGap, type HistoryReview, type StreakGap } from '../completeHistory';
 import { HOUSE_LOGOS } from '../houseLogos';
+import { evaluationHash, forgetTable, keepTable, tableFor } from '../tableReturn';
+import type { AlignedMap } from '../../tendencias/aligned';
 import { MatchFinder, type FindItem } from './MatchFinder';
 import { extraRange, type Findable } from '../matchFinder';
 import { SCANNER_FETCH_ERROR, ScannerPanel, panelReducer, scannerStatus } from './ScannerPanel';
@@ -36,6 +38,8 @@ import { HOUSES_TEXT, NO_ODDS_TEXT, houseQuotes, noOddsReason, pickQuote, valueV
 import { competitionEs, competitionShort, countryEs, countryMatches, searchCompetitions, type SearchItem } from '../competitions';
 import { CanConfigure, Logo, OTHER_STATUS, dateKey, dateTime, go, hour, odd, shiftDate, shortDate, type Route } from '../ui';
 
+const GESTURES = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
+const AlignedReader = lazy(() => import('../../tendencias/aligned'));
 const MAX_MARKETS = 10;
 /** Tabla principal especializada: un único mercado (Más de 0,5 goles al descanso) y columnas fijas. */
 export const TABLE_MARKET = 'ht_over05';
@@ -132,7 +136,11 @@ export function PrePartido({ route }: { route: Route }) {
   const canConfigure = useContext(CanConfigure);
   const studio = useStudio();
   const { settings, updateSettings, profile, user, criteria, presets, savePresets, favFixtures, toggleFavFixture, selectFavFixture, notify } = studio;
-  const [date, setDate] = useState(route.query.get('date') ?? dateKey());
+  // Al volver de una evaluación abierta con el indicador, la tabla queda como estaba: fecha, filtros, orden y posición.
+  const [back] = useState(() => tableFor(window.location.hash));
+  const returning = useRef(back);
+  useEffect(() => { forgetTable(); }, []);
+  const [date, setDate] = useState(back?.view.date ?? route.query.get('date') ?? dateKey());
   const [refresh, setRefresh] = useState(0);
   // Al abrir una fecha se muestra lo guardado sin consultar. Solo consultan ANALIZAR (lo que el usuario elija),
   // ACTUALIZAR (la lista) y «Cargar históricos faltantes» (las temporadas que no estén guardadas).
@@ -141,28 +149,28 @@ export function PrePartido({ route }: { route: Route }) {
   const [lastOdds, setLastOdds] = useState<Map<number, Saved<RealOdds>>>(new Map());
   const [missingDate, setMissingDate] = useState<string | null>(null);
   const fx = useFixtures(date, refresh, true, listVersion);
-  const [tab, setTab] = useState<StatusTab>('all');
+  const [tab, setTab] = useState<StatusTab>(back?.view.tab ?? 'all');
   // Hora real usada por «Por jugar»: se renueva al pulsarlo, al actualizar y cada minuto mientras está activo.
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { if (tab !== 'pending') return; const id = window.setInterval(() => setNow(Date.now()), 60_000); return () => window.clearInterval(id); }, [tab]);
   // Aplicar ejecuta los filtros; Guardar cambios solo guarda el preset. Cargar un preset no aplica hasta pulsar Aplicar.
-  const [applied, setApplied] = useState(false);
+  const [applied, setApplied] = useState(back?.view.applied ?? false);
   const [showCountries, setShowCountries] = useState(false);
   const [countryQ, setCountryQ] = useState('');
-  const [countries, setCountries] = useState<string[]>([]);
-  const [leagues, setLeagues] = useState<number[]>([]);
+  const [countries, setCountries] = useState<string[]>(back?.view.countries ?? []);
+  const [leagues, setLeagues] = useState<number[]>(back?.view.leagues ?? []);
   // Mejor cuota automática entre Betano, 1xBet y Bet365 (sin selector manual). Los presets antiguos conservan su campo «book» sin efecto.
   const book = 'best';
   const hideNoOdds = false;
   // Orden predeterminado de 1 GOL PRIMER TIEMPO: mayor porcentaje ESCÁNER y, en empates, mayor MISMA COMP. (vale para la sesión; no se toma del preset).
-  const [sort, setSort] = useState<SortKey>(DEFAULT_SORT);
-  const [filters, setFilters] = useState<FilterState>(EMPTY_FILTERS);
+  const [sort, setSort] = useState<SortKey>(back?.view.sort ?? DEFAULT_SORT);
+  const [filters, setFilters] = useState<FilterState>(back?.view.filters ?? EMPTY_FILTERS);
   const universe = filters.universe ?? 'profile';
-  const [presetId, setPresetId] = useState('');
+  const [presetId, setPresetId] = useState(back?.view.presetId ?? '');
   const currentPreset = presets.find(p => p.id === presetId) ?? null;
-  const [calcVisible, setCalcVisible] = useState(false);
+  const [calcVisible, setCalcVisible] = useState(back?.view.calcVisible ?? false);
   const STEP = Math.max(10, settings.pageSize || 40);
-  const [limit, setLimit] = useState(STEP);
+  const [limit, setLimit] = useState(back?.view.limit ?? STEP);
   const [odds, setOdds] = useState<Map<number, RealOdds>>(new Map());
   const [oddsErr, setOddsErr] = useState<Set<number>>(new Set());
   const [scan, setScan] = useState<Map<number, RealAnalysis | 'error'>>(new Map());
@@ -176,14 +184,14 @@ export function PrePartido({ route }: { route: Route }) {
   const critSet = currentPreset?.criteriaId === SEVEN_CRITERIA_ID ? SEVEN_CRITERIA : criteria ?? STANDARD_CRITERIA;
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [betFor, setBetFor] = useState<StudioFixture | null>(null);
-  const [sideOpen, setSideOpen] = useState(false);
+  const [sideOpen, setSideOpen] = useState(back?.view.sideOpen ?? false);
   const markets = [TABLE_MARKET];
   const main = TABLE_MARKET;
   const shownStats = TABLE_STATS;
   const shownStreaks = TABLE_STREAKS;
 
-  useEffect(() => { setLimit(STEP); }, [date, tab, countries, leagues, filters, sort, STEP]);
-  useEffect(() => { setCalcVisible(false); }, [date]);
+  useEffect(() => { if (!returning.current) setLimit(STEP); }, [date, tab, countries, leagues, filters, sort, STEP]);
+  useEffect(() => { if (!returning.current) setCalcVisible(false); }, [date]);
 
   // ---------- conteos ----------
   const kinds = useMemo(() => ({ all: fx.items.length, pending: fx.items.filter(f => isUpcoming(f.status.short, f.date, now)).length }), [fx.items, now]);
@@ -350,9 +358,9 @@ export function PrePartido({ route }: { route: Route }) {
 
   // ---------- buscador (Ctrl + F) ----------
   // Un partido detrás de «Mostrar más» aparece en su puesto real con unas pocas filas alrededor, sin dibujar las intermedias.
-  const [target, setTarget] = useState<{ id: number; n: number } | null>(null);
+  const [target, setTarget] = useState<{ id: number; n: number } | null>(back?.view.target ?? null);
   const [marked, setMarked] = useState(false);
-  useEffect(() => { setTarget(null); setMarked(false); }, [date]);
+  useEffect(() => { if (!returning.current) setTarget(null); setMarked(false); }, [date]);
   const extra = extraRange(list.length, limit, target ? list.findIndex(r => r.fx.id === target.id) : -1);
   const findItems = useMemo(() => list.map((r, i): FindItem => ({ id: r.fx.id, home: r.fx.home_team.name, away: r.fx.away_team.name, place: i + 1, time: hour(r.fx.date), league: `${competitionEs(r.fx.league_id, r.fx.competition)} · ${countryEs(r.fx.country)}` })), [list]);
   const findHidden = useMemo(() => {
@@ -362,6 +370,40 @@ export function PrePartido({ route }: { route: Route }) {
   const goToMatch = useCallback((id: number) => { setMarked(true); setTarget(t => ({ id, n: (t?.n ?? 0) + 1 })); }, []);
   const unmark = useCallback(() => setMarked(false), []);
   useEffect(() => { if (target) document.querySelector('.bp-mrow.found')?.scrollIntoView({ block: 'center' }); }, [target]);
+
+  // ---------- indicador TENDENCIAS ALINEADAS ----------
+  // Se lee después de la tabla, una vez por lista (y otra al terminar un análisis). Solo datos guardados.
+  const [aligned, setAligned] = useState<{ key: string; date: string; map: AlignedMap } | null>(back?.view.aligned ?? null);
+  const alignedKey = `${date}|${fx.updatedAt ?? ''}|${day && !day.running ? day.done : 0}`;
+  const readAligned = !!fx.items.length && !fx.loading && !hist.pending && !day?.running && aligned?.key !== alignedKey;
+  const onAligned = useCallback((map: AlignedMap) => setAligned({ key: alignedKey, date, map }), [alignedKey, date]);
+  const alignedOf = (f: StudioFixture) => (aligned?.date === date ? aligned.map.get(f.id) : undefined);
+  /** Antes de abrir la evaluación: recuerda la tabla para poder volver a ella. */
+  const leaveTo = (id: number) => {
+    const row = document.querySelector(`.bp-mrow[data-fx="${id}"]`);
+    keepTable({ fixture: id, hash: window.location.hash, top: row?.getBoundingClientRect().top ?? 0, left: row?.closest('.bp-table')?.scrollLeft ?? 0,
+      view: { date, tab, applied, countries, leagues, sort, filters, presetId, limit, calcVisible, sideOpen, target, aligned } });
+  };
+  // Al volver: lleva la misma fila a la misma altura mientras la lista termina de armarse. Cualquier gesto del usuario lo corta.
+  const settled = useRef(false);
+  settled.current = !!fx.items.length && !fx.loading && !hist.pending;
+  useEffect(() => {
+    const r = returning.current;
+    if (!r) return;
+    let calm = 0;
+    const until = Date.now() + 15_000;
+    const stop = () => { returning.current = null; window.clearInterval(timer); GESTURES.forEach(g => window.removeEventListener(g, stop)); };
+    const timer = window.setInterval(() => {
+      const row = document.querySelector(`.bp-mrow[data-fx="${r.fixture}"]`);
+      const off = row ? row.getBoundingClientRect().top - r.top : 0;
+      if (Math.abs(off) > 1) { window.scrollBy(0, off); calm = 0; } else if (row && settled.current) calm++;
+      const box = row?.closest('.bp-table');
+      if (box && box.scrollLeft !== r.left) box.scrollLeft = r.left;
+      if (calm > 7 || Date.now() > until) stop();
+    }, 100);
+    GESTURES.forEach(g => window.addEventListener(g, stop, { passive: true }));
+    return () => { window.clearInterval(timer); GESTURES.forEach(g => window.removeEventListener(g, stop)); };
+  }, []);
 
   const visible = extra ? [...list.slice(0, limit), ...list.slice(extra.from, extra.to)] : list.slice(0, limit);
   // «Sin consultas API» solo si es cierto: la lista ya estaba guardada al abrir la fecha y desde entonces no se pidió nada.
@@ -465,7 +507,7 @@ export function PrePartido({ route }: { route: Route }) {
     if (!quiet) notify(`Estrategia «${p.name}» cargada`);
   }, [settings.activePresetId, updateSettings, notify]);
   // Al abrir: el último preset usado (o el privado, si la sesión lo tiene), tal como está guardado.
-  const restored = useRef(false);
+  const restored = useRef(!!back);
   useEffect(() => {
     if (restored.current || !presets.length || !studio.privateReady) return;
     restored.current = true;
@@ -642,6 +684,7 @@ export function PrePartido({ route }: { route: Route }) {
                   fav={favById.has(r.fx.id)} favTitle={starTitle(r)} onFav={() => star(r)} best={bestFor} scanner={scannerOf(r.fx.id)} scannerSavedAt={oldScanAt(r.fx.id)} onScanner={() => dispatchPanel({ type: 'open', fixtureId: r.fx.id })}
                   inScope={scope.some(s => s.id === r.fx.id) && !historyKeys([r.fx], loadMode, kindOf).some(k => hist.status.get(`${k.leagueId}:${k.season}`) === 'missing')} pending={hist.pending > 0}
                   onMatches={() => setModal({ kind: 'matches', fx: r.fx })} onSample={() => setModal({ kind: 'sample', fx: r.fx })} onComp={() => setModal({ kind: 'comp', fx: r.fx })}
+                  aligned={alignedOf(r.fx)} alignedHref={evaluationHash(date, r.fx.id)} onAligned={() => leaveTo(r.fx.id)}
                   onOpen={() => go(`tendencias?date=${date}&fixture=${r.fx.id}`)} onBet={() => setBetFor(r.fx)}
                   show={{ ppg: settings.showPpg, book: settings.showBook, value: settings.showValue }} noOdds={noOddsReason(odds.get(r.fx.id), MARKET_BY_ID.get(main)!, { error: oddsErr.has(r.fx.id), started: r.fx.status.short !== 'NS' && r.fx.status.short !== 'TBD', kickoff: Date.parse(r.fx.date) })} lastOdd={lastOddOf(r.fx.id)} />
                 </Fragment>
@@ -651,6 +694,7 @@ export function PrePartido({ route }: { route: Route }) {
           {list.length > limit && <div className="bp-more"><button type="button" className="bp-pill" onClick={() => setLimit(l => l + STEP)}>Mostrar {Math.min(STEP, list.length - limit)} más ({list.length - limit} restantes)</button></div>}
         </section>
       </div>
+      {readAligned && <Suspense fallback={null}><AlignedReader key={alignedKey} date={date} items={fx.items} onReady={onAligned} /></Suspense>}
       <MatchFinder key={date} items={findItems} hidden={findHidden} onGo={goToMatch} onClose={unmark} />
       {ask && <AnalyzeDialog o={ask} listCall={fx.old ? 1 : 0} onRun={w => void runWork(w)} onClose={() => setAsk(null)} />}
       {panel.open && (() => {
@@ -918,8 +962,20 @@ export function IncompleteNotice({ r, scanner }: { r: Row; scanner: RealAnalysis
   );
 }
 
-export function MatchRow({ r, cols, markets, stats, streaks, htMin, universe, fav, favTitle, onFav, best, scanner, scannerSavedAt, onScanner, inScope, pending, onMatches, onSample, onComp, onOpen, show, noOdds, lastOdd, found }: {
+/** Solo aparece con coincidencias confirmadas. La cantidad y los nombres son los de la tarjeta de TENDENCIAS. */
+export function AlignedBadge({ names, href, onOpen }: { names: string[] | undefined; href: string; onOpen?: () => void }) {
+  if (!names?.length) return null;
+  const one = names.length === 1;
+  const tip = `${names.length} ${one ? 'tendencia alineada' : 'tendencias alineadas'}:\n${names.map(n => `• ${n}`).join('\n')}\n\nAbrir la evaluación completa`;
+  return (
+    <a className="bp-aligned" href={href} title={tip} aria-label={`${one ? 'Tendencia alineada' : `${names.length} tendencias alineadas`}: ${names.join(', ')}. Abrir la evaluación completa`}
+      onClick={e => { e.stopPropagation(); if (!e.ctrlKey && !e.metaKey && !e.shiftKey) onOpen?.(); }} onKeyDown={e => e.stopPropagation()}>{one ? 'TENDENCIA ALINEADA' : 'TENDENCIAS ALINEADAS'}</a>
+  );
+}
+
+export function MatchRow({ aligned, alignedHref = '', onAligned, r, cols, markets, stats, streaks, htMin, universe, fav, favTitle, onFav, best, scanner, scannerSavedAt, onScanner, inScope, pending, onMatches, onSample, onComp, onOpen, show, noOdds, lastOdd, found }: {
   /** Marcado por el buscador. */ found?: boolean;
+  /** Tendencias alineadas confirmadas (solo en la tabla principal). */ aligned?: string[]; alignedHref?: string; onAligned?: () => void;
   show: { ppg: boolean; book: boolean; value: boolean }; r: Row; cols: string; markets: string[]; stats: string[]; streaks: string[]; htMin: number | null; universe: StreakUniverse; fav: boolean; favTitle?: string; onFav: () => void;
   scanner: RealAnalysis | 'error' | null; /** Fecha del análisis si tiene más de un día o puede actualizarse. */ scannerSavedAt?: string | null; onScanner: () => void; onComp: () => void;
   best: (fid: number, marketId: string) => { house: House; odd: number } | null; inScope: boolean; pending: boolean;
@@ -935,7 +991,7 @@ export function MatchRow({ r, cols, markets, stats, streaks, htMin, universe, fa
   const waiting = inScope && !r.ready ? (pending ? '…' : 'pocos datos') : '—';
   const compEs = competitionEs(f.league_id, f.competition);
   return (
-    <div className={`bp-grid bp-mrow${found ? ' found' : ''}`} style={{ gridTemplateColumns: cols }}>
+    <div className={`bp-grid bp-mrow${found ? ' found' : ''}`} data-fx={f.id} style={{ gridTemplateColumns: cols }}>
       <div className="bp-card" role="button" tabIndex={0} onClick={onOpen} onKeyDown={e => e.key === 'Enter' && onOpen()} title="Abrir el análisis del partido">
         <div className="bp-when" title="Hora de Colombia">
           <span className={`bp-time ${k === 'live' ? 'live' : k === 'finished' ? 'fin' : OTHER_STATUS[f.status.short] ? 'other' : ''}`}>{when[0]}</span>
@@ -951,6 +1007,7 @@ export function MatchRow({ r, cols, markets, stats, streaks, htMin, universe, fa
           <div className="bp-team"><Logo src={f.away_team.logo} alt="" size={22} /><span title={f.away_team.name}>{f.away_team.name}</span><HtFormBadge v={r.htf?.away} ready={r.ready} /></div>
         </div>
         <button type="button" className={`bp-star ${fav ? 'on' : ''}`} aria-label={favTitle ?? (fav ? 'Quitar de favoritos' : 'Agregar a favoritos')} title={favTitle} onClick={e => { e.stopPropagation(); onFav(); }}>{fav ? '★' : '☆'}</button>
+        <AlignedBadge names={aligned} href={alignedHref} onOpen={onAligned} />
       </div>
       {markets.map(id => {
         const e = r.est.get(id);

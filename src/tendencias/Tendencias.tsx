@@ -5,13 +5,15 @@ import { savedEvidence, type StudioFixture } from '../studio/data';
 import { INCOMPLETE_STREAK, analysisGap, streakGap } from '../studio/completeHistory';
 import { buildTeamIndex } from '../studio/engine';
 import { competitionEs, countryEs } from '../studio/competitions';
+import { backToTable } from '../studio/tableReturn';
 import { Logo, dateKey, dateTime, hour, shiftDate, shortDate, type Route } from '../studio/ui';
 import { useAllSaved, useCompetition, useSavedAnalysis, useSavedDay, type SavedDay } from './data';
 import { CONDITIONS, WINDOWS, byVenue, leagueRows, ranking, rowsFromAnalysis, rowsFromHistory, venueOf, type Condition, type Side, type Window } from './model';
-import { CARD_COMBOS, CARD_SHOWN, COMBOS, COMBO_WINDOW, ALIGN_FLOOR, buildPool, cardLabel, cardOrder, fixtureCoincidences, sides, type Coincidence } from './ranking';
+import { CARD_COMBOS, CARD_SHOWN, COMBOS, COMBO_WINDOW, ALIGN_FLOOR, buildPool, cardLabel, cardOrder, coincidences, sides, type Coincidence } from './ranking';
+import { alignmentReader, alignmentRef } from './aligned';
 import { Rankings } from './Rankings';
 import { isStep, maxRankDate, queryOf, readNav, writeNav, type Nav, type Universe } from './nav';
-import { Empty, Form, Seg, VIEWS, Views, Warnings, plural, type Team, type View } from './views';
+import { Empty, Form, Seg, VIEWS, Views, Warnings, plural, type Alignment, type Team, type View } from './views';
 import './tendencias.css';
 
 const startOf = (date: string) => Date.parse(`${date}T00:00:00-05:00`);
@@ -61,25 +63,25 @@ export function Tendencias({ route }: { route: Route }) {
   // La lista de partidos también los lee, para el aviso de tendencia alineada de cada tarjeta.
   const saved = useAllSaved(center, ranking || !!combo || fixture == null);
   const pool = useMemo(() => {
-    if (saved.loading || !saved.days.length) return null;
+    if (!ranking || saved.loading || !saved.days.length) return null;
     // Hoy, hasta este momento; en una fecha pasada, solo lo anterior a ese día. En la lista de partidos, siempre lo anterior al día.
     // Partidos del día: siempre las 00:00 de esa fecha en Colombia, igual para todos los partidos (también hoy y en fechas futuras).
     const ref = daily ? startOf(center) : ranking && center === dateKey() ? Date.now() : Math.min(Date.now(), startOf(center));
     return buildPool(saved.histories, saved.fixtures, ref);
   }, [saved.loading, saved.days, saved.histories, saved.fixtures, ranking, daily, center]);
+  /** Aviso de cada tarjeta: las coincidencias confirmadas del partido, las mismas que el indicador de la tabla principal y la evaluación. */
+  const { aligned, pending } = useMemo(() => {
+    const out = new Map<number, Coincidence[]>(), unknown = new Set<number>();
+    if (saved.loading || !saved.days.length || ranking) return { aligned: null, pending: unknown };
+    const { confirmed, unsure } = alignmentReader(saved.histories, saved.reviews, saved.fixtures, alignmentRef(date));
+    for (const f of day.items) { if (unsure(f)) unknown.add(f.id); else { const c = confirmed(f); if (c.length) out.set(f.id, c); } }
+    return { aligned: out, pending: unknown };
+  }, [saved.loading, saved.days, saved.histories, saved.reviews, saved.fixtures, ranking, date, day.items]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** El filtro sale de la misma lista que el aviso. */
   const matched = useMemo(() => {
-    if (!combo || !pool || ranking) return null;
-    const out = new Map<number, Coincidence[]>();
-    for (const f of day.items) { const c = fixtureCoincidences(pool, f.id).filter(x => combo === 'any' || x.id === combo); if (c.length) out.set(f.id, c); }
-    return out;
-  }, [combo, pool, ranking, day.items]);
-  /** Aviso de cada tarjeta: todas las coincidencias alineadas del partido, ordenadas por relevancia. */
-  const aligned = useMemo(() => {
-    if (!pool || ranking) return null;
-    const out = new Map<number, Coincidence[]>();
-    for (const f of day.items) { const c = fixtureCoincidences(pool, f.id, CARD_COMBOS); if (c.length) out.set(f.id, cardOrder(c)); }
-    return out;
-  }, [pool, ranking, day.items]);
+    if (!combo || !aligned) return null;
+    return new Map([...aligned].map(([id, l]) => [id, l.filter(x => combo === 'any' || x.id === combo)] as const).filter(([, l]) => l.length));
+  }, [combo, aligned]);
   const list = useMemo(() => {
     const words = q.trim().toLowerCase();
     return [...day.items].sort((a, b) => Date.parse(a.date) - Date.parse(b.date))
@@ -90,6 +92,8 @@ export function Tendencias({ route }: { route: Route }) {
   const open = (f: StudioFixture) => update({ fixture: f.id, fday: dateKey(new Date(f.date)) });
   const shownDate = ranking ? rdate : date;
   const first: View = ranking || combo ? 'mercados' : 'resumen';
+  /** Se llegó con el indicador de la tabla principal: se puede volver a ella tal como estaba. */
+  const table = backToTable(fixture);
   const back = ranking ? 'Volver al ranking' : 'Volver a partidos';
   return (
     <div className="td">
@@ -110,6 +114,7 @@ export function Tendencias({ route }: { route: Route }) {
       {fixture != null && (fx || fxLoading) && <nav className="td-crumb" aria-label="Ubicación">
         <span><button type="button" className="td-link" onClick={() => update({ fixture: null, fday: null })}>{ranking ? 'Rankings' : 'Partidos'}</button> › {shortDate(`${nav.fday ?? date}T12:00:00`)} › <b>{fx ? `${fx.home_team.name} – ${fx.away_team.name}` : 'Buscando el partido…'}</b></span>
         <span className="td-crumb-go">
+          {table && <button type="button" className="td-back" onClick={() => { window.location.hash = table; }}>◀ Volver a 1 GOL PRIMER TIEMPO</button>}
           <button type="button" className="td-back" onClick={() => update({ fixture: null, fday: null })}>◀ {back}</button>
           <button type="button" className="td-back" onClick={() => update({ sec: ranking ? 'partidos' : 'rankings', fixture: null, fday: null })}>{ranking ? 'Ir a partidos' : 'Ir a rankings'}</button>
         </span>
@@ -120,15 +125,15 @@ export function Tendencias({ route }: { route: Route }) {
         : ranking ? <Rankings pool={pool} loading={saved.loading} read={saved.read} total={saved.total} days={saved.days} state={nav.rank} day={rday} date={rdate}
           onState={rank => update({ rank, ...(rdate > maxRankDate(rank.sub, today) ? { rdate: today } : {}) })} onOpen={open} />
         : combo && saved.loading ? <Empty title="Buscando coincidencias en los históricos guardados…">{saved.total ? `${saved.read} de ${saved.total} temporadas` : null}</Empty>
-        : <MatchList list={list} day={day} searching={!!q.trim()} wanted={fixture != null} matched={matched} aligned={aligned} reading={saved.loading ? `${saved.read} de ${saved.total}` : null}
+        : <MatchList list={list} day={day} searching={!!q.trim()} wanted={fixture != null} matched={matched} aligned={aligned} pending={pending} reading={saved.loading ? `${saved.read} de ${saved.total}` : null}
           onPick={(id, detail) => { const f = day.items.find(x => x.id === id); if (f) update({ fixture: f.id, fday: dateKey(new Date(f.date)), ...(detail ? { view: 'mercados' as View } : {}) }); }} />}
     </div>
   );
 }
 
 const STEP = 60;
-function MatchList({ list, day, searching, wanted, matched, aligned, reading, onPick }: { list: StudioFixture[]; day: SavedDay; searching: boolean; wanted: boolean; matched: Map<number, Coincidence[]> | null;
-  aligned: Map<number, Coincidence[]> | null; reading: string | null; onPick: (id: number, detail?: boolean) => void }) {
+function MatchList({ list, day, searching, wanted, matched, aligned, pending, reading, onPick }: { list: StudioFixture[]; day: SavedDay; searching: boolean; wanted: boolean; matched: Map<number, Coincidence[]> | null;
+  aligned: Map<number, Coincidence[]> | null; /** Partidos con histórico incompleto: no se sabe si hay coincidencias. */ pending: ReadonlySet<number>; reading: string | null; onPick: (id: number, detail?: boolean) => void }) {
   const [limit, setLimit] = useState(STEP);
   if (!day.items.length) return <Empty title={day.loading ? 'Buscando la lista guardada…' : 'Esta fecha no está guardada'}>{day.loading ? null : 'TENDENCIAS no consulta a la API. Abrí esta fecha en 1 GOL PRIMER TIEMPO y después volvé acá.'}</Empty>;
   return (
@@ -136,18 +141,21 @@ function MatchList({ list, day, searching, wanted, matched, aligned, reading, on
       <h3>Elegí un partido</h3>
       <p className="td-sub">{plural(list.length, 'partido', 'partidos')}{searching || matched ? ` de ${day.items.length}` : ''}{day.updatedAt ? ` · lista guardada el ${dateTime(day.updatedAt)}` : ''}{wanted && !day.loading ? ' · el partido del enlace no está en la lista guardada' : ''}</p>
       {matched && <p className="td-sub">Los dos equipos llegan a {ALIGN_FLOOR}% o más en sus últimos {COMBO_WINDOW} partidos de la misma competición, antes de este día. Describe el pasado: no es un pronóstico.</p>}
+      {matched && pending.size > 0 && <p className="td-sub td-unsure" role="note">{plural(pending.size, 'partido queda', 'partidos quedan')} fuera del filtro por histórico incompleto: no se sabe si {pending.size === 1 ? 'tiene' : 'tienen'} coincidencias.</p>}
       {reading && <p className="td-sub" role="status">Buscando tendencias alineadas en los históricos guardados… {reading} temporadas</p>}
       {!list.length && <p className="td-sub">{matched ? 'Ningún partido cumple ese filtro con los datos guardados.' : 'Ningún partido coincide con la búsqueda.'}</p>}
       <div className="td-list">
         {list.slice(0, limit).map(f => {
-          const found = aligned?.get(f.id);
+          const found = aligned?.get(f.id), unsure = pending.has(f.id);
           const card = (
-            <button type="button" key={found ? undefined : f.id} onClick={() => onPick(f.id)}>
+            <button type="button" key={found || unsure ? undefined : f.id} onClick={() => onPick(f.id)}>
               <time>{hour(f.date)}</time>
               <span><b><Logo src={f.home_team.logo} alt="" size={16} /> {f.home_team.name}</b><b><Logo src={f.away_team.logo} alt="" size={16} /> {f.away_team.name}</b></span>
               <small>{competitionEs(f.league_id, f.competition)}{f.country ? ` · ${countryEs(f.country)}` : ''}</small>
             </button>
           );
+          // Que falten datos no es lo mismo que no tener coincidencias: se avisa.
+          if (unsure) return <div className="td-fx" key={f.id}>{card}<UnsureNote onDetail={() => onPick(f.id, true)} /></div>;
           // Sin coincidencias la tarjeta queda igual que antes.
           return found ? <div className="td-fx" key={f.id}>{card}<AlignedNote list={found} onDetail={() => onPick(f.id, true)} /></div> : card;
         })}
@@ -156,6 +164,14 @@ function MatchList({ list, day, searching, wanted, matched, aligned, reading, on
     </section>
   );
 }
+
+/** Aviso de la tarjeta cuando al histórico del partido le faltan datos: no confirma ni descarta coincidencias. */
+export const UnsureNote = ({ onDetail }: { onDetail: () => void }) => (
+  <div className="td-alnote unsure" role="note">
+    <p className="td-alhead">HISTÓRICO INCOMPLETO <small>coincidencias sin confirmar</small></p>
+    <p className="td-alfoot"><button type="button" className="td-link" onClick={onDetail}>Ver detalle</button></p>
+  </div>
+);
 
 /** Aviso de tendencia alineada dentro de la tarjeta: las más relevantes y, a pedido, el resto. */
 function AlignedNote({ list, onDetail }: { list: Coincidence[]; onDetail: () => void }) {
@@ -218,6 +234,13 @@ function Analysis({ fx, nav, first, onNav }: { fx: StudioFixture; nav: Nav; firs
     return [team('home'), team('away')] as const;
   }, [fx, index, saved.a, ids, cond, universe, names, before, compName, comp.reviews]);
   const incomplete = teams.filter(t => t.gap);
+  /** Recuadro «Oponente alineado». Con los filtros iniciales es exactamente la lista del indicador; con otros, la misma regla sobre los partidos elegidos. */
+  const alignment = useMemo((): Alignment => {
+    const custom = swapped || cond !== 'all' || universe !== 'competition';
+    if (custom) return { custom, unsure: teams.some(t => t.gap), list: cardOrder(coincidences(teams[0].rows, teams[1].rows, COMBO_WINDOW, ALIGN_FLOOR, CARD_COMBOS).filter(c => c.status === 'aligned')) };
+    const reader = alignmentReader(comp.histories, comp.notes, [fx], alignmentRef(dateKey(new Date(fx.date)), now), now);
+    return { custom, unsure: reader.unsure(fx), list: reader.confirmed(fx) };
+  }, [teams, swapped, cond, universe, comp.histories, comp.notes, fx, now]);
   const ranks = useMemo(() => teams.map(t => (universe !== 'competition' ? []
     : ranking(new Map([...names.keys()].map(id => [id, byVenue(rowsFromHistory(index, id, before), t.venue).slice(0, size)])), t.id))), [teams, names, index, before, size, universe]);
 
@@ -258,7 +281,7 @@ function Analysis({ fx, nav, first, onNav }: { fx: StudioFixture; nav: Nav; firs
           : <>
             {incomplete.length > 0 && <p className="td-incomplete" role="note"><b>{INCOMPLETE_STREAK}</b>{incomplete.map(t => <span key={t.side}> · {t.name}: {t.gap?.lastValid ? `último partido válido ${shortDate(t.gap.lastValid)}` : 'sin partidos válidos'}</span>)}</p>}
             <Warnings teams={teams} size={view === 'mercados' ? 20 : size} view={view} seasons={universe === 'competition' ? comp.missing : []} league={league} cup={comp.kind === 'cup'} />
-            <Views view={view} teams={teams} size={size} league={league} ranks={ranks} />
+            <Views view={view} teams={teams} size={size} league={league} ranks={ranks} alignment={alignment} />
           </>}
       {!loading && !empty && <p className="td-foot">
         Frecuencias de partidos ya jugados: describen el pasado y no son probabilidades ni pronósticos. {universe === 'competition'

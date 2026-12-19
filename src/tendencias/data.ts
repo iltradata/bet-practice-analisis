@@ -47,6 +47,8 @@ export function useCompetition(fx: StudioFixture) {
   return {
     /** Revisión de cada temporada: qué partido reciente falta o no tiene HT verificable. */
     reviews,
+    /** Temporadas guardadas y todas sus revisiones, para las tendencias alineadas. */
+    histories: useMemo(() => keys.flatMap(k => hist.histories.get(`${k.leagueId}:${k.season}`) ?? []), [keys, hist.histories]), notes: hist.reviews,
     kind, matches: hist.matches, loading: !kind || hist.pending > 0 || keys.some(k => !hist.status.has(`${k.leagueId}:${k.season}`)),
     seasons: ready.map(s => s.season), missing: hist.pending ? [] : saved.filter(s => !s.h).map(s => s.season),
     /** Fecha de la copia de la temporada del partido: los partidos jugados después todavía no están. */
@@ -97,7 +99,8 @@ async function readLists(center: string): Promise<Lists> {
 const CHUNK = 200;
 const NONE: { leagueId: number; season: number }[] = [];
 /** Listas e históricos guardados alrededor de `center`. `wanted` en falso no lee nada. Jamás consulta al proveedor. */
-export function useAllSaved(center: string, wanted: boolean) {
+/** `only`: limita los históricos a esas competiciones (cada una se calcula por separado, el resultado de un partido es el mismo). */
+export function useAllSaved(center: string, wanted: boolean, only?: ReadonlySet<number>) {
   const [lists, setLists] = useState<Lists | null>(null);
   const [step, setStep] = useState(0);
   useEffect(() => {
@@ -107,7 +110,7 @@ export function useAllSaved(center: string, wanted: boolean) {
     return () => { alive = false; };
   }, [center, wanted]);
   const current = lists?.center === center ? lists : null;
-  const all = current?.keys ?? NONE;
+  const all = useMemo(() => (current && only ? current.keys.filter(k => only.has(k.leagueId)) : current?.keys ?? NONE), [current, only]);
   const keys = useMemo(() => all.slice(step * CHUNK, (step + 1) * CHUNK), [all, step]);
   const hist = useHistories(keys, 'never'); // de a tramos: conserva lo ya leído
   const read = keys.length > 0 && !hist.pending && keys.every(k => hist.status.has(`${k.leagueId}:${k.season}`));
@@ -115,5 +118,5 @@ export function useAllSaved(center: string, wanted: boolean) {
   const done = !!current && step * CHUNK >= all.length;
   const histories = useMemo(() => (done ? all.flatMap(k => hist.histories.get(`${k.leagueId}:${k.season}`) ?? []) : []), [done, all, hist.histories]);
   const unsure = useMemo(() => done && ((current?.unsure ?? false) || centralPaused()), [done, current]);
-  return { unsure, loading: wanted && !done, read: Math.min(step * CHUNK, all.length), total: all.length, histories, fixtures: current?.fixtures ?? [], days: current?.days ?? [] };
+  return { unsure, loading: wanted && !done, read: Math.min(step * CHUNK, all.length), total: all.length, histories, reviews: hist.reviews, fixtures: current?.fixtures ?? [], days: current?.days ?? [] };
 }

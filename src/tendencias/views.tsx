@@ -6,7 +6,7 @@ import {
   AVERAGE, MARKET, MARKETS, MIN_LEAGUE, ROLLING, WINDOWS, avg, first, freq, gaps, leagueFreq, leagueMean, mean, rate, rolling, second, streak, strengths, total,
   type Average, type Freq, type League, type Market, type Mean, type Rank, type Row, type Side, type Window,
 } from './model';
-import { ALIGN_FLOOR, COMBO_WINDOW, coincidences } from './ranking';
+import { ALIGN_FLOOR, COMBO_WINDOW, cardLabel, type Coincidence } from './ranking';
 
 export const VIEWS = [['resumen', 'Resumen'], ['mercados', 'Mercados'], ['condicion', 'Local y visitante'], ['evolucion', 'Evolución y rachas'], ['tiempos', 'Tiempos y minutos'], ['partidos', 'Partidos']] as const;
 export type View = (typeof VIEWS)[number][0];
@@ -22,9 +22,9 @@ export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 
 const sample = (n: number, size: number) => (n < size ? `${n} de ${size} partidos (muestra parcial)` : plural(n, 'partido', 'partidos'));
 const result = (r: Row) => (r.gf > r.ga ? 'G' : r.gf === r.ga ? 'E' : 'P');
 
-export function Views({ view, teams, size, league, ranks }: { view: View; teams: Pair; size: Window; league: League | null; ranks: Rank[][] }) {
+export function Views({ view, teams, size, league, ranks, alignment }: { view: View; teams: Pair; size: Window; league: League | null; ranks: Rank[][]; alignment: Alignment }) {
   if (view === 'resumen') return <Summary teams={teams} size={size} league={league} ranks={ranks} />;
-  if (view === 'mercados') return <><Aligned teams={teams} /><Both teams={teams}>{t => <Markets t={t} league={league} />}</Both></>;
+  if (view === 'mercados') return <><Aligned teams={teams} alignment={alignment} /><Both teams={teams}>{t => <Markets t={t} league={league} />}</Both></>;
   if (view === 'condicion') return <Both teams={teams}>{t => <Venues t={t} size={size} league={league} />}</Both>;
   if (view === 'evolucion') return <><Evolution teams={teams} size={size} league={league} /><Both teams={teams}>{t => <Streaks t={t} size={size} />}</Both></>;
   if (view === 'tiempos') return <><Both teams={teams}>{t => <Halves t={t} size={size} league={league} />}</Both>
@@ -142,19 +142,24 @@ function Profile({ t, rows, ranks, size }: { t: Team; rows: Row[]; ranks: Rank[]
 
 // ---------- 2. Mercados ----------
 const GROUPS = [...new Set(MARKETS.map(m => m.group))];
+/** Lo que muestra el recuadro: solo coincidencias alineadas. `custom`: se eligió otra condición, otros datos u otro equipo. */
+export type Alignment = { list: readonly Coincidence[]; unsure: boolean; custom: boolean };
 /** Tendencias que coinciden entre los dos equipos, con cada muestra por separado. */
-function Aligned({ teams }: { teams: Pair }) {
-  const list = coincidences(teams[0].rows, teams[1].rows), ok = list.filter(c => c.status === 'aligned').length;
+function Aligned({ teams, alignment: { list, unsure, custom } }: { teams: Pair; alignment: Alignment }) {
+  const short = teams.filter(t => t.rows.length < COMBO_WINDOW), shown = unsure ? [] : list;
   return (
     <section className="td-card">
       <h3>Oponente alineado</h3>
-      <p className="td-sub">{ok ? plural(ok, 'coincidencia', 'coincidencias') : 'Ninguna coincidencia'} en los últimos {COMBO_WINDOW}: <Who t={teams[0]} /> {VENUE[teams[0].venue]} y <Who t={teams[1]} /> {VENUE[teams[1].venue]}. Hace falta {ALIGN_FLOOR}% o más en los dos y {COMBO_WINDOW} partidos completos</p>
-      <div className="td-scroll"><table className="td-al">
-        <thead><tr><th>{teams[0].name}</th><th>{teams[1].name}</th><th>Tipo</th><th>Estado</th></tr></thead>
-        <tbody>{list.map(c => { const cell = (side: 0 | 1) => (side === c.main ? <>{c.trend.label} <Pct f={c.own} /></> : <>{c.trend.rivalLabel} <Pct f={c.rival} /></>);
-          return <tr key={`${c.id}${c.main}`}><td>{cell(0)}</td><td>{cell(1)}</td><td>{c.trend.kind === 'shared' ? 'Compartida' : 'Complementaria'}</td>
-            <td><span className={`td-st${c.status === 'aligned' ? ' ok' : ''}`}>{c.status === 'aligned' ? '✓ Alineado' : c.status === 'short' ? 'Muestra incompleta' : 'No alineado'}</span></td></tr>; })}</tbody>
-      </table></div>
+      <p className="td-sub">{unsure ? <b className="td-unsure">COINCIDENCIAS SIN CONFIRMAR</b> : shown.length ? plural(shown.length, 'coincidencia', 'coincidencias') : 'Ninguna coincidencia'} en los últimos {COMBO_WINDOW}: <Who t={teams[0]} /> {VENUE[teams[0].venue]} y <Who t={teams[1]} /> {VENUE[teams[1].venue]}. Hace falta {ALIGN_FLOOR}% o más en los dos y {COMBO_WINDOW} partidos completos</p>
+      {unsure ? <p className="td-sub">Al histórico le falta un partido o un resultado verificable: no se puede saber si hay tendencias alineadas hasta que se actualice.</p> : null}
+      {!shown.length && short.length > 0 && <p className="td-sub">Muestra incompleta: {short.map(t => `${t.name} tiene ${plural(t.rows.length, 'partido', 'partidos')}`).join(' y ')}.</p>}
+      {custom && <p className="td-sub">Con la selección actual. El indicador verde usa «General» y «Esta competición» con los equipos del partido.</p>}
+      {shown.length > 0 && <div className="td-scroll"><table className="td-al">
+        <thead><tr><th>Tendencia</th><th>{teams[0].name}</th><th>{teams[1].name}</th><th>Tipo</th><th>Estado</th></tr></thead>
+        <tbody>{shown.map(c => { const cell = (side: 0 | 1) => (side === c.main ? <>{c.trend.label} <Pct f={c.own} /></> : <>{c.trend.rivalLabel} <Pct f={c.rival} /></>);
+          return <tr key={`${c.id}${c.main}`}><td><b>{cardLabel(c)}</b></td><td data-team={teams[0].name}>{cell(0)}</td><td data-team={teams[1].name}>{cell(1)}</td><td>{c.trend.kind === 'shared' ? 'Compartida' : 'Complementaria'}</td>
+            <td><span className="td-st ok">✓ Alineado</span></td></tr>; })}</tbody>
+      </table></div>}
     </section>
   );
 }

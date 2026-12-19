@@ -18,19 +18,22 @@ describe('aislamiento', () => {
   });
   it('no usa ninguna función que consulte al proveedor ni escribe datos', () => {
     const code = Object.values(sources).join('\n').replace(/\/\/.*$/gm, '');
-    expect(Object.keys(sources)).toHaveLength(8);
+    expect(Object.keys(sources)).toHaveLength(9);
     expect(code).not.toMatch(/\b(loadFixtures|useFixtures|loadHistory|renewHistory|loadScanner|loadOdds|loadStats|useSavedHistories|MissingSeasons|fetch|setValue|localStorage)\b/);
     expect(code).toContain("useHistories(keys, 'never')");
   });
   it('el resto de la aplicación solo lo conoce por la navegación', () => {
     expect(Object.entries(others).filter(([, s]) => /tendencias\/(Tendencias|Rankings|ranking|model|views|data)/.test(s)).map(([f]) => f)).toEqual(['../studio/StudioApp.tsx']);
   });
+  it('la tabla principal solo usa el indicador, cargado aparte y con lo ya guardado', () => {
+    expect(Object.entries(others).filter(([, s]) => /tendencias\/aligned/.test(s)).map(([f]) => f)).toEqual(['../studio/pages/PrePartido.tsx']);
+  });
 });
 
 describe('vistas', () => {
   const team = (side: 'home' | 'away', rows: Row[]): Team => ({ side, id: 1, name: side === 'home' ? 'Uno' : 'Dos', logo: null, every: rows, rows, at: { home: rows, away: [] }, venue: 'all' });
   const rows = Array.from({ length: 7 }, (_, i) => makeRow({ id: i, t: 10 - i, date: '2026-12-01T00:00:00Z', competition: 'Liga' }, true, 'X', { home: 2, away: 1 }, i ? { home: 1, away: 0 } : null));
-  const draw = (view: (typeof VIEWS)[number][0], list: Row[]) => renderToStaticMarkup(<Views view={view} teams={[team('home', list), team('away', [])]} size={DEFAULT_WINDOW} league={leagueRows([], 0)} ranks={[[], []]} />);
+  const draw = (view: (typeof VIEWS)[number][0], list: Row[]) => renderToStaticMarkup(<Views view={view} teams={[team('home', list), team('away', [])]} size={DEFAULT_WINDOW} league={leagueRows([], 0)} ranks={[[], []]} alignment={{ list: [], unsure: false, custom: false }} />);
   it('son seis y ninguna falla con muestra parcial, dato faltante o equipo sin partidos', () => {
     expect(VIEWS).toHaveLength(6);
     for (const [id] of VIEWS) for (const list of [rows, []]) expect(draw(id, list)).not.toMatch(/NaN|undefined|Infinity/);
