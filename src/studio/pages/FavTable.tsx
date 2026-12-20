@@ -1,6 +1,6 @@
 // Tabla de Favoritos: la misma fila de Pre partido (siete columnas, mismo cálculo) más la estrategia con la que se
 // seleccionó cada partido. Por jugar = datos actuales; terminado = datos guardados al seleccionarlo.
-import { useEffect, useMemo, useReducer, useState, type ReactNode } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { statusKind, type RealAnalysis, type RealOdds } from '../../realApi';
 import { noteKickoffs, restoreOdds, savedDate, savedScanners, useHistories, type Saved, type StudioFixture } from '../data';
 import { MARKET_BY_ID, buildLeagueIndexes, leagueIndex } from '../engine';
@@ -12,10 +12,25 @@ import { DEFAULT_MARKET, LEGACY, lastSnapshot, originsOf, rowFromSnapshot, snaps
 import { useStudio } from '../store';
 import { competitionEs } from '../competitions';
 import { dateKey, dateTime, go, hour, odd, shortDate } from '../ui';
+import { evaluationHash, type FavRow } from '../tableReturn';
+import type { AlignedMap } from '../../tendencias/aligned';
 import { ScannerPanel, panelReducer } from './ScannerPanel';
 import { BpModal, CompModal, MatchRow, MatchesModal, SampleModal, TABLE_COLS, TABLE_HEADERS, TABLE_STATS, TABLE_STREAKS, computeRow, historyKeys, useLeagueKinds, widest } from './PrePartido';
 
+// El mismo lector del indicador de 1 GOL PRIMER TIEMPO: solo datos guardados.
+const AlignedReader = lazy(() => import('../../tendencias/aligned'));
 const STEP = 20;
+const GESTURES = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
+const dayOf = (f: StudioFixture) => dateKey(new Date(f.date));
+/** Resultado por favorito: nombres de las tendencias confirmadas (vacío = ninguna) o `null` = no se puede verificar. */
+export type FavAligned = ReadonlyMap<number, string[] | null>;
+/** Próxima tanda a leer: todos los favoritos de una misma fecha juntos. Nunca uno por uno ni los ya leídos. */
+export function nextAligned(shown: readonly StudioFixture[], done: FavAligned): { date: string; items: StudioFixture[] } | null {
+  const first = shown.find(f => !done.has(f.id));
+  if (!first) return null;
+  const date = dayOf(first);
+  return { date, items: shown.filter(f => !done.has(f.id) && dayOf(f) === date) };
+}
 const isOpen = (f: StudioFixture) => statusKind(f.status.short) !== 'finished';
 
 /** Cuota registrada al seleccionar (también la de los favoritos anteriores a la captura completa). */
@@ -47,9 +62,10 @@ export function StrategyTags({ f, onOpen }: { f: StudioFixture; onOpen?: () => v
   );
 }
 
-export function FavTable({ items, version, result }: { items: StudioFixture[]; version: number; result?: (f: StudioFixture) => ReactNode }) {
+export function FavTable({ items, version, result, back = null, onReturned, onLeave }: { items: StudioFixture[]; version: number; result?: (f: StudioFixture) => ReactNode;
+  /** Se vuelve de una evaluación: fila y posición. */ back?: FavRow | null; onReturned?: () => void; onLeave?: (row: FavRow) => void }) {
   const { settings, profile, user, criteria, toggleFavFixture } = useStudio();
-  const [limit, setLimit] = useState(STEP);
+  const [limit, setLimit] = useState(back?.limit ?? STEP);
   const [scan, setScan] = useState<Map<number, Saved<RealAnalysis>>>(new Map());
   const [odds, setOdds] = useState<Map<number, RealOdds>>(new Map());
   const [modal, setModal] = useState<{ kind: 'matches' | 'sample' | 'comp' | 'origin'; f: StudioFixture } | null>(null);
@@ -88,6 +104,44 @@ export function FavTable({ items, version, result }: { items: StudioFixture[]; v
     }))];
   })), [items, limit, indexes, hist.status, hist.reviews, profile, user, criteria, kindOf]);
 
+  // ---------- indicador TENDENCIAS ALINEADAS: después de la tabla, una fecha por vez ----------
+  const [aligned, setAligned] = useState<{ version: number; map: FavAligned }>(() => ({ version, map: back?.aligned ?? new Map() }));
+  const known = aligned.version === version ? aligned.map : NONE;
+  const turn = hist.pending ? null : nextAligned(shown, known);
+  const turnKey = turn ? `${version}|${turn.date}|${turn.items.map(f => f.id).join(',')}` : '';
+  const turnItems = useMemo(() => turn?.items ?? [], [turnKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const doubt = useRef<Set<number>>(new Set());
+  const onUnsure = useCallback((found: Set<number>) => { doubt.current = found; }, []);
+  const onAligned = useCallback((found: AlignedMap) => setAligned(prev => ({
+    version, map: new Map([...(prev.version === version ? prev.map : NONE), ...turnItems.map(f => [f.id, found.get(f.id) ?? (doubt.current.has(f.id) ? null : [])] as const)]),
+  })), [version, turnItems]);
+  /** Antes de abrir la evaluación: recuerda la fila para poder volver a ella. */
+  const leaveTo = (id: number) => {
+    const row = document.querySelector(`.bp-favs .bp-mrow[data-fx="${id}"]`);
+    onLeave?.({ fixture: id, top: row?.getBoundingClientRect().top ?? 0, left: row?.closest('.bp-table')?.scrollLeft ?? 0, limit, aligned: new Map(known) });
+  };
+  // Al volver: lleva la misma fila a la misma altura mientras la lista termina de armarse. Cualquier gesto del usuario lo corta.
+  const settled = useRef(false);
+  settled.current = !hist.pending;
+  const [origin] = useState(back);
+  useEffect(() => {
+    if (!origin) return;
+    let calm = 0;
+    const until = Date.now() + 15_000;
+    const clear = () => { window.clearInterval(timer); GESTURES.forEach(g => window.removeEventListener(g, stop)); };
+    const stop = () => { clear(); onReturned?.(); };
+    const timer = window.setInterval(() => {
+      const row = document.querySelector(`.bp-favs .bp-mrow[data-fx="${origin.fixture}"]`);
+      const off = row ? row.getBoundingClientRect().top - origin.top : 0;
+      if (Math.abs(off) > 1) { window.scrollBy(0, off); calm = 0; } else if (row && settled.current) calm++;
+      const box = row?.closest('.bp-table');
+      if (box && box.scrollLeft !== origin.left) box.scrollLeft = origin.left;
+      if (calm > 7 || Date.now() > until) stop();
+    }, 100);
+    GESTURES.forEach(g => window.addEventListener(g, stop, { passive: true }));
+    return clear;
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   const main = MARKET_BY_ID.get(DEFAULT_MARKET)!;
   const analysisOf = (f: StudioFixture) => favAnalysis(f, scan.get(f.id));
   const old = shown.map(f => analysisOf(f).savedAt).filter((x): x is string => !!x).sort();
@@ -112,6 +166,7 @@ export function FavTable({ items, version, result }: { items: StudioFixture[]; v
             const quote = isOpen(f) ? pickQuote(houseQuotes(odds.get(f.id), main), 'best') : savedQuote(f);
             const first = originsOf(f)[0];
             const q = savedQuote(f);
+            const names = known.get(f.id);
             return (
               <article key={f.id} className="bp-fav">
                 <div className="bp-fav-meta">
@@ -120,9 +175,10 @@ export function FavTable({ items, version, result }: { items: StudioFixture[]; v
                   <span>{marketOrDefault(f.pick?.marketId ?? DEFAULT_MARKET).label}</span>
                   {(first || f.pick) && <span>Seleccionado {stamp(first?.selectedAt ?? f.pick!.savedAt)}{q ? ` · ${q.house.label} ${odd(q.odd)}` : ' · sin cuota'}</span>}
                   {r.saved && <span title="Los valores de esta fila son los que había al seleccionar el partido">Datos al seleccionar</span>}
+                  {names === null && <span className="bp-fav-unsure" title="Faltan datos guardados para confirmar las tendencias alineadas. No significa que no haya coincidencias.">HISTÓRICO INCOMPLETO · tendencias sin confirmar</span>}
                   {result?.(f)}
                 </div>
-                <MatchRow r={r} cols={TABLE_COLS} markets={[DEFAULT_MARKET]} stats={TABLE_STATS} streaks={TABLE_STREAKS} htMin={null} universe={first?.preset?.streakUniverse ?? 'profile'}
+                <MatchRow aligned={names ?? undefined} alignedHref={evaluationHash(dayOf(f), f.id)} onAligned={() => leaveTo(f.id)} r={r} cols={TABLE_COLS} markets={[DEFAULT_MARKET]} stats={TABLE_STATS} streaks={TABLE_STREAKS} htMin={null} universe={first?.preset?.streakUniverse ?? 'profile'}
                   fav favTitle="Quitar de Favoritos" onFav={() => toggleFavFixture(f)} best={() => quote} scanner={analysisOf(f).data} scannerSavedAt={analysisOf(f).savedAt}
                   onScanner={() => dispatchPanel({ type: 'open', fixtureId: f.id })} inScope={!!r.saved || !historyKeys([f], mode, kindOf).some(k => hist.status.get(`${k.leagueId}:${k.season}`) === 'missing')} pending={hist.pending > 0}
                   onMatches={() => setModal({ kind: 'matches', f })} onSample={() => setModal({ kind: 'sample', f })} onComp={() => setModal({ kind: 'comp', f })}
@@ -145,11 +201,13 @@ export function FavTable({ items, version, result }: { items: StudioFixture[]; v
       {modal?.kind === 'matches' && <MatchesModal fx={modal.f} index={indexFor(modal.f)} markets={[DEFAULT_MARKET]} onClose={() => setModal(null)} profileSample={profile} seasonCount={historyKeys([modal.f], mode, kindOf).length} />}
       {modal?.kind === 'sample' && <SampleModal fx={modal.f} index={indexFor(modal.f)} markets={[DEFAULT_MARKET]} onClose={() => setModal(null)} />}
       {modal?.kind === 'comp' && <CompModal fx={modal.f} crit={rows.get(modal.f.id)?.crit ?? null} seasons={competitionSeasons(modal.f.league_season ?? 0, kindOf(modal.f.league_id))} onClose={() => setModal(null)} />}
+      {turn && <Suspense fallback={null}><AlignedReader key={turnKey} date={turn.date} items={turnItems} onReady={onAligned} onUnsure={onUnsure} /></Suspense>}
       {modal?.kind === 'origin' && <OriginModal f={modal.f} onClose={() => setModal(null)} />}
     </div>
   );
 }
 
+const NONE: FavAligned = new Map();
 const stamp = (iso: string) => `${shortDate(iso)} ${hour(iso)}`;
 const FILTER_LABELS = new Map(FILTER_GROUPS.flatMap(g => g.items.map(i => [i.key, `${g.title} · ${i.label}`] as const)));
 /** Límites que tenían los filtros al seleccionar, en texto. */

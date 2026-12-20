@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { HistMatch } from '../studio/engine';
 import type { LeagueHistory, StudioFixture } from '../studio/data';
 import type { HistoryReview } from '../studio/completeHistory';
-import { AlignedBadge } from '../studio/pages/PrePartido';
+import { AlignedBadge, AlignedTip } from '../studio/AlignedBadge';
 import { backToTable, evaluationHash, forgetTable, keepTable, tableFor, type TableView } from '../studio/tableReturn';
 import { alignedFixtures, alignmentReader, alignmentRef } from './aligned';
 import { leagueRows, rowsFromHistory } from './model';
@@ -28,6 +28,7 @@ const tens = (a: [number, number], b: [number, number], n = 10) => [...Array.fro
 const review = (gaps: { id: number; ago: number; team: number }[] = [], uncovered: string | null = null) => new Map<string, HistoryReview>([['1:2026', {
   gaps: gaps.map(g => ({ id: g.id, date: new Date(REF - g.ago * DAY).toISOString(), t: REF - g.ago * DAY, teams: [g.team, 999], reason: 'sin_resultado' })), added: 0, filled: 0, conflicts: [], overFt: [], uncovered: () => uncovered } as HistoryReview]]);
 const run = (matches: HistMatch[], r = review(), season = 2026) => alignedFixtures([fx], [league(matches, season)], r, [fx], REF, NOW).get(50);
+const tip = (names: string[]) => renderToStaticMarkup(<AlignedTip names={names} href={evaluationHash('2026-12-17', 50)} />);
 const badge = (names?: string[]) => renderToStaticMarkup(<AlignedBadge names={names} href={evaluationHash('2026-12-17', 50)} />);
 
 describe('indicador en la columna PARTIDO', () => {
@@ -36,7 +37,8 @@ describe('indicador en la columna PARTIDO', () => {
     // 1-1 y 1-0: los dos con menos de 2,5 goles y nada más.
     expect(got).toEqual(['Under 2.5 goles totales']);
     expect(badge(got)).toContain('>TENDENCIA ALINEADA</a>');
-    expect(badge(got)).toContain('1 tendencia alineada:');
+    expect(tip(got)).toContain('>1 TENDENCIA ALINEADA<');
+    expect(tip(got)).toContain('>COINCIDENCIA DETECTADA<');
   });
   it('varias: plural, con la cantidad y los nombres exactos del motor', () => {
     const all = tens([3, 1], [3, 1]), got = run(all) ?? [];
@@ -44,8 +46,10 @@ describe('indicador en la columna PARTIDO', () => {
     expect(got.length).toBeGreaterThan(1);
     expect(got).toEqual(engine);
     expect(badge(got)).toContain('>TENDENCIAS ALINEADAS</a>');
-    expect(badge(got)).toContain(`${got.length} tendencias alineadas:`);
-    for (const n of got) expect(badge(got)).toContain(n);
+    expect(tip(got)).toContain(`>${got.length} TENDENCIAS ALINEADAS<`);
+    expect(tip(got)).toContain('>COINCIDENCIAS DETECTADAS<');
+    expect([...tip(got).matchAll(/<\/i>([^<]+)<\/li>/g)].map(x => x[1])).toEqual(got); // todos, en el mismo orden y ninguno más
+    for (const n of got) expect(badge(got)).toContain(n); // también en el nombre accesible
   });
   it('sin coincidencias: nada', () => {
     const got = run(tens([4, 0], [0, 0])); // goles opuestos; 4-0 y 0-0 solo comparten «no marcan los dos»

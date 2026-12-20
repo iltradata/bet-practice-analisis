@@ -360,3 +360,17 @@ html:has(.bp-help-btn){overflow-y:scroll} /* si al abrir hiciera falta la barra 
 .studio .bp-selres dt{color:var(--muted)}
 .studio .bp-selres dl>div:last-child{grid-column:1/-1;justify-content:flex-start}
 .studio .bp-selres dd{margin:0;font-weight:600;text-align:right}
+/* FAVORITOS: aviso de datos incompletos. */
+.studio .bp-fav-unsure{color:var(--warn);font-size:10px}
+/* Ventana del indicador TENDENCIAS ALINEADAS (1 GOL y FAVORITOS). Va fuera de la tabla para que ningún contenedor la recorte. */
+.studio .bp-tip{position:fixed;left:0;top:0;z-index:55;box-sizing:border-box;width:max-content;min-width:230px;max-width:min(300px,calc(100vw - 16px));max-height:calc(100vh - 16px);overflow-y:auto;padding:12px 14px 0;border:1px solid rgba(255,106,0,.5);border-radius:8px;background:#101011;box-shadow:0 10px 28px rgba(0,0,0,.65);color:#fff;font-size:12.5px;line-height:1.35;text-align:left;animation:bp-tip-in .12s ease-out}
+.studio .bp-tip-title{display:block;color:#63e093;font-size:12.5px;font-weight:700;letter-spacing:.04em}
+.studio .bp-tip-sub{display:block;margin-top:3px;padding-bottom:9px;border-bottom:1px solid #2a2a2d;color:#a5a5ab;font-size:9.5px;font-weight:600;letter-spacing:.08em}
+.studio .bp-tip ul{margin:0;padding:8px 0;list-style:none}
+.studio .bp-tip li{display:flex;gap:8px;padding:3px 0;color:#fff;font-weight:500}
+.studio .bp-tip li i{flex:none;color:#63e093;font-style:normal;font-weight:700}
+.studio .bp-tip .bp-tip-go{display:block;margin:0 -14px;padding:10px 14px;border-top:1px solid #2a2a2d;color:#ff6a00;font-size:11px;font-weight:700;letter-spacing:.04em;text-decoration:none}
+.studio .bp-tip .bp-tip-go:hover{background:#19191b;color:#ff8a35}
+@keyframes bp-tip-in{from{opacity:0}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){.studio .bp-tip{animation:none}}
+@media (pointer:coarse){.studio .bp-tip .bp-tip-go{padding:14px}}

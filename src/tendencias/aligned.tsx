@@ -52,14 +52,24 @@ export function alignedFixtures(items: readonly StudioFixture[], ...source: Para
   return out;
 }
 
-/** Lee lo guardado para los partidos de la fecha y entrega el resultado una vez. No dibuja nada. */
-export default function AlignedReader({ date, items, onReady }: { date: string; items: StudioFixture[]; onReady: (m: AlignedMap) => void }) {
+/** Partidos que no se pueden verificar: datos incompletos o sin la lista de su día guardada. No es lo mismo que no tener coincidencias. */
+export function unverified(items: readonly StudioFixture[], ...source: Parameters<typeof alignmentReader>): Set<number> {
+  const { unsure } = alignmentReader(...source), listed = new Set(source[2].map(f => f.id));
+  return new Set(items.filter(f => !listed.has(f.id) || unsure(f)).map(f => f.id));
+}
+/** Los partidos tal como figuran en la lista guardada, que es lo que lee 1 GOL PRIMER TIEMPO (un favorito viejo puede no traer la temporada). */
+export const asListed = (items: readonly StudioFixture[], listed: readonly StudioFixture[]) => { const byId = new Map(listed.map(f => [f.id, f])); return items.map(f => byId.get(f.id) ?? f); };
+
+/** Lee lo guardado para los partidos de la fecha y entrega el resultado una vez. No dibuja nada. `onUnsure` (FAVORITOS): además, los que no se pueden verificar. */
+export default function AlignedReader({ date, items, onReady, onUnsure }: { date: string; items: StudioFixture[]; onReady: (m: AlignedMap) => void; onUnsure?: (ids: Set<number>) => void }) {
   const leagues = useMemo(() => new Set(items.flatMap(f => f.league_id ?? [])), [items]);
   const saved = useAllSaved(date, true, leagues);
   useEffect(() => {
     if (saved.loading) return;
     // El mismo corte que la lista de partidos de TENDENCIAS: lo anterior a ese día (hora de Colombia).
-    onReady(saved.days.length ? alignedFixtures(items, saved.histories, saved.reviews, saved.fixtures, alignmentRef(date)) : new Map());
+    const list = onUnsure ? asListed(items, saved.fixtures) : items;
+    onUnsure?.(saved.days.length && !saved.unsure ? unverified(list, saved.histories, saved.reviews, saved.fixtures, alignmentRef(date)) : new Set(items.map(f => f.id)));
+    onReady(saved.days.length ? alignedFixtures(list, saved.histories, saved.reviews, saved.fixtures, alignmentRef(date)) : new Map());
   }, [saved.loading]); // eslint-disable-line react-hooks/exhaustive-deps
   return null;
 }

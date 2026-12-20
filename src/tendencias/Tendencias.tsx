@@ -5,7 +5,7 @@ import { savedEvidence, type StudioFixture } from '../studio/data';
 import { INCOMPLETE_STREAK, analysisGap, streakGap } from '../studio/completeHistory';
 import { buildTeamIndex } from '../studio/engine';
 import { competitionEs, countryEs } from '../studio/competitions';
-import { backToTable } from '../studio/tableReturn';
+import { backToFavorites, backToTable } from '../studio/tableReturn';
 import { Logo, dateKey, dateTime, hour, shiftDate, shortDate, type Route } from '../studio/ui';
 import { useAllSaved, useCompetition, useSavedAnalysis, useSavedDay, type SavedDay } from './data';
 import { CONDITIONS, WINDOWS, byVenue, leagueRows, ranking, rowsFromAnalysis, rowsFromHistory, venueOf, type Condition, type Side, type Window } from './model';
@@ -93,7 +93,7 @@ export function Tendencias({ route }: { route: Route }) {
   const shownDate = ranking ? rdate : date;
   const first: View = ranking || combo ? 'mercados' : 'resumen';
   /** Se llegó con el indicador de la tabla principal: se puede volver a ella tal como estaba. */
-  const table = backToTable(fixture);
+  const table = backToTable(fixture), favorites = backToFavorites(fixture);
   const back = ranking ? 'Volver al ranking' : 'Volver a partidos';
   return (
     <div className="td">
@@ -115,6 +115,7 @@ export function Tendencias({ route }: { route: Route }) {
         <span><button type="button" className="td-link" onClick={() => update({ fixture: null, fday: null })}>{ranking ? 'Rankings' : 'Partidos'}</button> › {shortDate(`${nav.fday ?? date}T12:00:00`)} › <b>{fx ? `${fx.home_team.name} – ${fx.away_team.name}` : 'Buscando el partido…'}</b></span>
         <span className="td-crumb-go">
           {table && <button type="button" className="td-back" onClick={() => { window.location.hash = table; }}>◀ Volver a 1 GOL PRIMER TIEMPO</button>}
+          {favorites && <button type="button" className="td-back" onClick={() => { window.location.hash = favorites; }}>◀ Volver a FAVORITOS</button>}
           <button type="button" className="td-back" onClick={() => update({ fixture: null, fday: null })}>◀ {back}</button>
           <button type="button" className="td-back" onClick={() => update({ sec: ranking ? 'partidos' : 'rankings', fixture: null, fday: null })}>{ranking ? 'Ir a partidos' : 'Ir a rankings'}</button>
         </span>

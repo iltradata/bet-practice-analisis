@@ -12,6 +12,7 @@ import { dateKey, go, odd } from '../ui';
 import { FavTable } from './FavTable';
 import { SimulatedHistory } from './SimulatedHistory';
 import { historyMode, loadSimulated } from '../simulated';
+import { favoritesFor, forgetFavorites, keepFavorites, type FavReturn, type FavRow } from '../tableReturn';
 import { AnalyzeDialog, historyKeys, useLeagueKinds, widest, type AnalyzeOptions } from './PrePartido';
 
 type Outcome = 'won' | 'lost' | 'noalert' | 'pending' | 'void';
@@ -53,11 +54,16 @@ export function Favorites({ vip = false }: { vip?: boolean } = {}) {
   const { favFixtures: allFav, favTeams, toggleFavTeam, updateFavFixtures, profile, user, notify, syncFavorites } = useStudio();
   // Al abrir la sección se trae la lista del servidor (sin consultas a API-Football).
   useEffect(() => { syncFavorites(); }, [syncFavorites]);
-  const [tab, setTab] = useState<'next' | 'hist' | 'teams'>('next');
+  // Al volver de una evaluación abierta con el indicador, la sección queda como estaba: pestaña, filtros y posición.
+  const [back] = useState(() => favoritesFor(window.location.hash));
+  const returning = useRef<FavReturn | null>(back);
+  const returned = useCallback(() => { returning.current = null; }, []);
+  useEffect(() => { forgetFavorites(); }, []);
+  const [tab, setTab] = useState<'next' | 'hist' | 'teams'>(back?.view.tab ?? 'next');
   // HISTORIAL: las cuentas propietarias ven además las apuestas automáticas. Lo decide el servidor al entregar o negar esos datos;
   // mientras no los entregue, y para cualquier otra cuenta, HISTORIAL es el de siempre.
-  const [histView, setHistView] = useState<'auto' | 'fav'>('auto');
-  const [owner, setOwner] = useState(false);
+  const [histView, setHistView] = useState<'auto' | 'fav'>(back?.view.histView ?? 'auto');
+  const [owner, setOwner] = useState(back?.view.owner ?? false);
   const noOwner = useCallback(() => setOwner(false), []);
   useEffect(() => {
     let alive = true; let retry = 0;
@@ -76,11 +82,13 @@ export function Favorites({ vip = false }: { vip?: boolean } = {}) {
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; abort.current?.abort(); }; }, []);
   const [ask, setAsk] = useState<(AnalyzeOptions & { open: StudioFixture[]; dates: string[] }) | null>(null);
   const kindOf = useLeagueKinds('only');
-  const [range, setRange] = useState<(typeof RANGES)[number][0]>('30');
-  const [strategy, setStrategy] = useState('all');
-  const [bank, setBank] = useState(10000);
-  const [unit, setUnit] = useState(100);
-  const [filter, setFilter] = useState<'all' | Outcome>('all');
+  const [range, setRange] = useState<(typeof RANGES)[number][0]>(back?.view.range ?? '30');
+  const [strategy, setStrategy] = useState(back?.view.strategy ?? 'all');
+  const [bank, setBank] = useState(back?.view.bank ?? 10000);
+  const [unit, setUnit] = useState(back?.view.unit ?? 100);
+  const [filter, setFilter] = useState<'all' | Outcome>(back?.view.filter ?? 'all');
+  /** Antes de abrir la evaluación: recuerda la sección para poder volver a ella. */
+  const leave = (row: FavRow) => keepFavorites({ ...row, hash: window.location.hash, view: { tab, histView, owner, range, strategy, filter, bank, unit } });
   // Favoritos VIP: los favoritos marcados con ♛ (misma base de datos; quitar la marca no borra el favorito).
   const favFixtures = useMemo(() => (vip ? allFav.filter(f => f.pick?.vip) : allFav), [allFav, vip]);
   const items = useMemo(() => favFixtures.map(evaluate), [favFixtures]);
@@ -183,7 +191,7 @@ export function Favorites({ vip = false }: { vip?: boolean } = {}) {
         results={{ matches: ask.open.length, calls: ask.dates.length, run: () => void updateResults(ask.open, ask.dates) }} />}
 
       {tab === 'next' && (next.length ? (
-        <FavTable items={next.map(i => i.f)} version={version} />
+        <FavTable items={next.map(i => i.f)} version={version} back={returning.current} onReturned={returned} onLeave={leave} />
       ) : <p className="bp-note" style={{ textAlign: 'center', marginTop: 30 }}>No tenés partidos guardados por jugarse. En <b>Pre partido</b> tocá la estrella ☆ de un partido para guardarlo acá. Cuando terminan pasan al <b>Historial</b>.</p>)}
 
       {tab === 'hist' && hist.tabs && (
@@ -249,7 +257,7 @@ export function Favorites({ vip = false }: { vip?: boolean } = {}) {
             </div>
           </div>
           {tableRows.length
-            ? <FavTable key={`${range}-${strategy}-${filter}`} items={tableRows.map(i => i.f)} version={version} result={f => <Result i={items.find(i => i.f === f)!} />} />
+            ? <FavTable key={`${range}-${strategy}-${filter}`} items={tableRows.map(i => i.f)} version={version} back={returning.current} onReturned={returned} onLeave={leave} result={f => <Result i={items.find(i => i.f === f)!} />} />
             : <p className="bp-note">Sin partidos en este período. Tocá «Actualizar» para traer los marcadores finales.</p>}
             <div className="bp-box"><h4>Por estrategia</h4>
               <table className="bp-dt"><thead><tr><th className="l">Estrategia</th><th>Apuestas</th><th>Acierto</th><th>Yield</th></tr></thead>

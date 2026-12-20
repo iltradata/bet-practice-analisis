@@ -25,8 +25,8 @@ describe('aislamiento', () => {
   it('el resto de la aplicación solo lo conoce por la navegación', () => {
     expect(Object.entries(others).filter(([, s]) => /tendencias\/(Tendencias|Rankings|ranking|model|views|data)/.test(s)).map(([f]) => f)).toEqual(['../studio/StudioApp.tsx']);
   });
-  it('la tabla principal solo usa el indicador, cargado aparte y con lo ya guardado', () => {
-    expect(Object.entries(others).filter(([, s]) => /tendencias\/aligned/.test(s)).map(([f]) => f)).toEqual(['../studio/pages/PrePartido.tsx']);
+  it('la tabla principal y FAVORITOS solo usan el indicador, cargado aparte y con lo ya guardado', () => {
+    expect(Object.entries(others).filter(([, s]) => /tendencias\/aligned/.test(s)).map(([f]) => f)).toEqual(['../studio/pages/FavTable.tsx', '../studio/pages/PrePartido.tsx']);
   });
 });
 

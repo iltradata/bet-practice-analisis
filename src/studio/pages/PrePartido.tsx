@@ -21,6 +21,7 @@ import {
 import { INCOMPLETE_STREAK, scannerMissing, scannerUnverified, streakGap, type HistoryReview, type StreakGap } from '../completeHistory';
 import { HOUSE_LOGOS } from '../houseLogos';
 import { evaluationHash, forgetTable, keepTable, tableFor } from '../tableReturn';
+import { AlignedBadge } from '../AlignedBadge';
 import type { AlignedMap } from '../../tendencias/aligned';
 import { MatchFinder, type FindItem } from './MatchFinder';
 import { extraRange, type Findable } from '../matchFinder';
@@ -1076,17 +1077,6 @@ export function IncompleteNotice({ r, scanner }: { r: Row; scanner: RealAnalysis
       {late.length > 0 && <span title={late.map(m => `${shortDate(m.date)} (ID ${m.id})`).join(', ')}>ESCÁNER guardado antes de {late.length === 1 ? 'un partido ya jugado' : `${late.length} partidos ya jugados`}</span>}
       {doubtful.length > 0 && <span title={doubtful.map(m => `${shortDate(m.date)} (ID ${m.id})`).join(', ')}>ESCÁNER incluye {doubtful.length === 1 ? 'un partido' : `${doubtful.length} partidos`} con HT no verificable</span>}
     </div>
-  );
-}
-
-/** Solo aparece con coincidencias confirmadas. La cantidad y los nombres son los de la tarjeta de TENDENCIAS. */
-export function AlignedBadge({ names, href, onOpen }: { names: string[] | undefined; href: string; onOpen?: () => void }) {
-  if (!names?.length) return null;
-  const one = names.length === 1;
-  const tip = `${names.length} ${one ? 'tendencia alineada' : 'tendencias alineadas'}:\n${names.map(n => `• ${n}`).join('\n')}\n\nAbrir la evaluación completa`;
-  return (
-    <a className="bp-aligned" href={href} title={tip} aria-label={`${one ? 'Tendencia alineada' : `${names.length} tendencias alineadas`}: ${names.join(', ')}. Abrir la evaluación completa`}
-      onClick={e => { e.stopPropagation(); if (!e.ctrlKey && !e.metaKey && !e.shiftKey) onOpen?.(); }} onKeyDown={e => e.stopPropagation()}>{one ? 'TENDENCIA ALINEADA' : 'TENDENCIAS ALINEADAS'}</a>
   );
 }
 
