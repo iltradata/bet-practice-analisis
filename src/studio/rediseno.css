@@ -343,3 +343,20 @@ html:has(.bp-help-btn){overflow-y:scroll} /* si al abrir hiciera falta la barra 
 @media (min-width:641px) and (max-width:960px),(min-width:1101px) and (max-width:1279px){.studio .bp-card .bp-aligned{top:8px;right:25px;bottom:auto;left:auto;line-height:9px}}
 @media (min-width:961px) and (max-width:1100px){.studio .bp-card .bp-aligned{left:2px;padding:1px 2px}}
 @media (pointer:coarse){.studio .bp-card .bp-aligned::after{content:'';position:absolute;inset:-7px -6px}}
+/* ANALIZAR: opción de solo los partidos de la vista y su resumen. */
+.studio .bp-sel{margin:0 0 16px;padding:12px 14px;border:1px solid #6b3a12;border-radius:8px;background:#120c08}
+.studio .bp-sel h4,.studio .bp-sel-all{margin:0 0 4px;font-size:12.5px;letter-spacing:.03em;text-transform:uppercase}
+.studio .bp-sel h4{color:var(--o)}
+.studio .bp-sel-all{color:var(--muted)}
+.studio .bp-sel p{margin:6px 0}
+.studio .bp-sel-scope{font-size:12px;font-weight:600}
+.studio .bp-sel .bp-dt td{white-space:normal;text-align:right}
+.studio .bp-sel .bp-dt td.l{text-align:left}
+.studio .bp-sel .bp-dt .t td{border-top:1px solid var(--line2);font-size:12.5px}
+.studio .bp-sel .bp-pill{max-width:100%;height:auto;white-space:normal;text-align:left}
+.studio .bp-sel .bp-pill:disabled{opacity:.45;cursor:not-allowed}
+.studio .bp-selres dl{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:4px 18px;margin:0}
+.studio .bp-selres dl>div{display:flex;justify-content:space-between;gap:10px;border-bottom:1px solid var(--line)}
+.studio .bp-selres dt{color:var(--muted)}
+.studio .bp-selres dl>div:last-child{grid-column:1/-1;justify-content:flex-start}
+.studio .bp-selres dd{margin:0;font-weight:600;text-align:right}

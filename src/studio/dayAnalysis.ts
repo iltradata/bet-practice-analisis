@@ -67,6 +67,11 @@ const work = (all: DayPlan, scans: number[], histories: DayPlan['histories'], od
 };
 /** Suma a un trabajo las temporadas de liga guardadas que vencieron (los análisis guardados no se tocan). */
 export const withHistories = (w: DayWork, all: DayPlan, histories: DayPlan['histories']): DayWork => work(all, w.plan.scans, [...w.plan.histories, ...histories], w.plan.odds);
+/** Une dos trabajos de la misma jornada sin repetir nada. Las cuotas son las del primero. */
+export const joinWork = (all: DayPlan, a: DayWork, b: DayWork): DayWork => {
+  const seen = new Set(a.plan.histories.map(h => `${h.leagueId}:${h.season}`));
+  return work(all, [...new Set([...a.plan.scans, ...b.plan.scans])], [...a.plan.histories, ...b.plan.histories.filter(h => !seen.has(`${h.leagueId}:${h.season}`))], a.plan.odds);
+};
 /**
  * Separa la jornada en tres trabajos independientes que nunca se mezclan:
  *   missing = solo lo que no está guardado (con las cuotas de los partidos que se analizan por primera vez);

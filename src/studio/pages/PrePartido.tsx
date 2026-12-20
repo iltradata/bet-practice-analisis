@@ -6,7 +6,9 @@ import { realApi, statusKind, type RealAnalysis, type RealOdds } from '../../rea
 import { cachedOdds, cachedScanner, inspectPlan, isCachedLocally, loadFixtures, loadLeagues, loadOdds, loadScanner, renewHistory, restoreOdds, savedDate, savedEvidence, savedOdds, savedScanners, useFixtures, useHistories, type Saved, type StudioFixture } from '../data';
 import { METHODOLOGY, archiveCompetition, prefetchOdds, type CompetitionSnapshot } from '../central';
 import { parseUsage, refreshUsage } from '../usage';
-import { planDay, runDay, splitDay, summarize, withHistories, type CompetitionKind, type DayPlan, type DayProgress, type DayWork } from '../dayAnalysis';
+import { planSelection, selectionBlock, selectionCost, selectionResult, usedBetween, reserveGuard, DEFAULT_RESERVE, MAX_CALLS, type Reserve, type Selection, type SelectionResult } from '../selection';
+import { loadSimulated } from '../simulated';
+import { CALLS_PER_SCAN, planDay, runDay, splitDay, summarize, withHistories, type CompetitionKind, type DayPlan, type DayProgress, type DayWork } from '../dayAnalysis';
 import {
   MARKETS, MARKET_BY_ID, MARKET_GROUPS, SAMPLE_LABELS, VENUE_LABELS, buildLeagueIndexes, estimate, leagueIndex, orient, ppg, seasonsFor, teamSample,
   type HistMatch, type MarketEstimate, type RealOddsProfile, type SampleMode, type TeamIndex, type VenueSel,
@@ -374,7 +376,8 @@ export function PrePartido({ route }: { route: Route }) {
   // ---------- indicador TENDENCIAS ALINEADAS ----------
   // Se lee después de la tabla, una vez por lista (y otra al terminar un análisis). Solo datos guardados.
   const [aligned, setAligned] = useState<{ key: string; date: string; map: AlignedMap } | null>(back?.view.aligned ?? null);
-  const alignedKey = `${date}|${fx.updatedAt ?? ''}|${day && !day.running ? day.done : 0}`;
+  const runs = useRef(0);
+  const alignedKey = `${date}|${fx.updatedAt ?? ''}|${day && !day.running ? `${runs.current}:${day.done}` : 0}`;
   const readAligned = !!fx.items.length && !fx.loading && !hist.pending && !day?.running && aligned?.key !== alignedKey;
   const onAligned = useCallback((map: AlignedMap) => setAligned({ key: alignedKey, date, map }), [alignedKey, date]);
   const alignedOf = (f: StudioFixture) => (aligned?.date === date ? aligned.map.get(f.id) : undefined);
@@ -418,6 +421,7 @@ export function PrePartido({ route }: { route: Route }) {
     dayAbort.current = null;
     setDay(null);
     setAsk(null);
+    setPicked(null);
   }, [date]);
   useEffect(() => () => dayAbort.current?.abort(), []);
   useEffect(() => {
@@ -440,35 +444,69 @@ export function PrePartido({ route }: { route: Route }) {
     id => kindOf(id), s => seasonsFor(loadMode, s),
   ), [kindOf, loadMode]);
   const plan = useMemo(() => planFor(fx.items), [planFor, fx.items]);
+  /** Último análisis de «solo los partidos de esta vista»: la selección y, al terminar, qué pasó con cada partido. */
+  const [picked, setPicked] = useState<{ s: Selection; result: SelectionResult | null; closed?: boolean } | null>(null);
+  const readUsage = () => realApi.usage().then(parseUsage, () => null);
   const dateNow = useRef(date);
   dateNow.current = date;
   async function analyzeDay() {
     if (day?.running) { dayAbort.current?.abort(); return; }
     if (!plan.fixtures.length) return;
     // ANALIZAR nunca consulta por sí solo: muestra qué hay guardado, qué falta y cuánto costaría.
-    const split = splitDay(plan, await inspectPlan(plan));
+    const view = list.map(r => r.fx);
+    const state = await inspectPlan(plan);
+    const split = splitDay(plan, state);
     const saved = (await savedScanners(fx.items.map(f => f.id))).size;
     if (dateNow.current !== date) return; // cambió la fecha mientras se leía lo guardado
-    setAsk({ ...split, all: plan, saved, remaining: null });
-    realApi.usage().then(b => { const u = parseUsage(b); if (u) setAsk(a => a && { ...a, remaining: u.remaining }); }).catch(() => undefined);
+    // Los mismos partidos que muestra la tabla (también los que están detrás de «Mostrar más»), por fixture ID.
+    const names = (xs: string[]) => (xs.length > 4 ? `${xs.slice(0, 4).join(', ')} y ${xs.length - 4} más` : xs.join(', '));
+    const selection: SelectionAsk = {
+      s: planSelection(planFor(view), view.length, state), reserve: 'reading', failed: false,
+      scope: [shortDate(`${date}T12:00:00`), tab === 'pending' ? 'Por jugar' : 'Todos', countries.length ? names(countries.map(countryEs)) : 'todos los países',
+        ...(leagues.length ? [names(leagues.map(id => { const f = fx.items.find(x => x.league_id === id); return f ? competitionEs(id, f.competition) : `liga ${id}`; }))] : []),
+        ...(active ? ['con los filtros aplicados'] : [])].join(' · '),
+      hidden: active ? { n: base.length - view.length, noData: planSelection(planFor(base.filter(f => !view.some(v => v.id === f.id))), 0, state).items.filter(i => i.scan === 'missing' || i.comp === 'missing').length } : null,
+    };
+    setAsk({ ...split, all: plan, saved, remaining: null, selection });
+    const patch = (c: Partial<SelectionAsk>) => setAsk(a => (a?.selection ? { ...a, selection: { ...a.selection, ...c } } : a));
+    realApi.usage().then(b => { const u = parseUsage(b); if (u) setAsk(a => a && { ...a, remaining: u.remaining }); else patch({ failed: true }); }).catch(() => patch({ failed: true }));
+    void loadSimulated().then(r => patch({ reserve: r.status === 'ok' ? r.data.settings.quota_reserve : r.status === 'denied' ? DEFAULT_RESERVE : 'failed' }));
   }
-  /** Ejecuta solo el trabajo elegido. Cada dato guardado se reemplaza recién cuando el nuevo llegó completo. */
-  async function runWork(chosen: DayWork) {
+  /** Ejecuta solo el trabajo elegido. Cada dato guardado se reemplaza recién cuando el nuevo llegó completo.
+   *  `sel`: análisis de los partidos de la vista. No renueva la lista del día ni agrupa cuotas: eso alcanza a toda la jornada. */
+  async function runWork(chosen: DayWork, sel?: Selection) {
+    const reserve = ask?.selection?.reserve ?? 'failed';
     setAsk(null);
+    setPicked(null);
     dayAbort.current?.abort();
     const ctrl = new AbortController();
     dayAbort.current = ctrl;
     // Con cuotas por pedir y una lista vencida, primero la lista actual: evita pedir las de partidos que ya empezaron.
     let work = chosen.plan;
-    if (fx.old && work.odds.length) {
+    const before = sel ? await readUsage() : null;
+    if (sel) {
+      if (ctrl.signal.aborted) return;
+      const block = selectionBlock(chosen, before?.remaining ?? null, true, reserve); // la cuota pudo cambiar desde que se abrió la ventana
+      if (block) { dayAbort.current = null; notify(block, 'error'); return; }
+      setPicked({ s: sel, result: null });
+    }
+    runs.current++;
+    if (!sel && fx.old && work.odds.length) {
       const now = await loadFixtures(date).then(r => new Set(planFor(r.items).odds), () => null);
       if (ctrl.signal.aborted) return;
       if (now) { work = { ...work, odds: work.odds.filter(id => now.has(id)) }; setListVersion(v => v + 1); }
     }
     void navigator.storage?.persist?.().catch(() => false); // que el navegador no descarte lo guardado por falta de espacio
-    await prefetchOdds(date, work.odds);
+    if (!sel) await prefetchOdds(date, work.odds);
     if (ctrl.signal.aborted) return;
-    const final = await runDay(work, { loadHistory: renewHistory, loadScanner, loadOdds, isCached: isCachedLocally }, ctrl.signal, p => {
+    // En la selección, cada solicitud comprueba antes que no se use la reserva. Las opciones globales siguen como siempre.
+    const guard = sel ? reserveGuard({ reserve: typeof reserve === 'number' ? reserve : DEFAULT_RESERVE, read: readUsage, signal: ctrl.signal }) : null;
+    const load = !guard ? { loadHistory: renewHistory, loadScanner, loadOdds } : {
+      loadHistory: (l: number, s: number) => (isCachedLocally('history', `${l}:${s}`) ? renewHistory(l, s) : guard.run(MAX_CALLS.history, () => renewHistory(l, s))),
+      loadScanner: (id: number) => (isCachedLocally('scan', String(id)) ? loadScanner(id) : guard.run(MAX_CALLS.scan, () => loadScanner(id))),
+      loadOdds: (id: number) => (isCachedLocally('odds', String(id)) ? loadOdds(id) : guard.run(MAX_CALLS.odds, () => loadOdds(id))),
+    };
+    const final = await runDay(work, { ...load, isCached: isCachedLocally }, ctrl.signal, p => {
       if (ctrl.signal.aborted && dayAbort.current !== ctrl) return;
       setDay(p);
       setScan(prev => {
@@ -486,8 +524,17 @@ export function PrePartido({ route }: { route: Route }) {
       });
       setOddsErr(prev => { const errs = [...p.odds].filter(([, st]) => st === 'error').map(([id]) => id); return errs.every(id => prev.has(id)) ? prev : new Set([...prev, ...errs]); });
     });
+    if (guard?.stopped()) final.stopped = guard.stopped();
     if (dayAbort.current === ctrl) dayAbort.current = null;
     refreshUsage();
+    if (sel) {
+      if (dateNow.current !== date) return; // se cambió de fecha: lo obtenido queda guardado y el resumen ya no corresponde
+      const r = selectionResult(sel, chosen, final, usedBetween(before, await readUsage()));
+      if (dateNow.current !== date) return;
+      setPicked({ s: sel, result: r });
+      notify(final.stopped ?? `Selección procesada: ${r.analyzed} de ${r.total} partidos analizados${r.errors ? ` · ${r.errors} con errores` : ''}.`, final.stopped || r.errors ? 'error' : 'ok');
+      return;
+    }
     const s = summarize(final);
     notify(final.stopped ?? `Jornada analizada: ${s.done}/${s.total} partidos · Escáner ${s.scanOk} · cuotas ${s.oddsOk}.`, final.stopped || s.scanError ? 'error' : 'ok');
   }
@@ -669,7 +716,9 @@ export function PrePartido({ route }: { route: Route }) {
               <button type="button" className="bp-pill sm" onClick={() => setApplied(false)}>Quitar filtros</button>
             </div>
           )}
-          <DayBanner day={day} plan={plan.fixtures.length} rows={list} onCancel={() => dayAbort.current?.abort()} />
+          {picked?.closed ? null : picked?.result
+            ? <SelectionSummary r={picked.result} onClose={() => setPicked({ ...picked, closed: true })} />
+            : <DayBanner day={day} plan={picked ? picked.s.total : plan.fixtures.length} rows={list} selection={!!picked} onCancel={() => dayAbort.current?.abort()} />}
           <div className="bp-table">
             <div className="bp-tblin">
               <div className="bp-grid bp-head" style={{ gridTemplateColumns: cols }}>
@@ -696,7 +745,7 @@ export function PrePartido({ route }: { route: Route }) {
       </div>
       {readAligned && <Suspense fallback={null}><AlignedReader key={alignedKey} date={date} items={fx.items} onReady={onAligned} /></Suspense>}
       <MatchFinder key={date} items={findItems} hidden={findHidden} onGo={goToMatch} onClose={unmark} />
-      {ask && <AnalyzeDialog o={ask} listCall={fx.old ? 1 : 0} onRun={w => void runWork(w)} onClose={() => setAsk(null)} />}
+      {ask && <AnalyzeDialog o={ask} listCall={fx.old ? 1 : 0} onRun={w => void runWork(w)} onRunSelection={(w, s) => void runWork(w, s)} onClose={() => setAsk(null)} />}
       {panel.open && (() => {
         const pf = base.find(f => f.id === panel.fixtureId) ?? fx.items.find(f => f.id === panel.fixtureId);
         if (!pf) return null;
@@ -726,12 +775,19 @@ export function PrePartido({ route }: { route: Route }) {
 // ---------- piezas ----------
 
 /** Estado del análisis de jornada: encontrados, procesados, pendientes, incompletos, errores y progreso. */
-export type AnalyzeOptions = ReturnType<typeof splitDay> & { all: DayPlan; saved: number; remaining: number | null };
+export type AnalyzeOptions = ReturnType<typeof splitDay> & { all: DayPlan; saved: number; remaining: number | null; selection?: SelectionAsk };
+/** Datos de «Analizar solo los partidos de esta vista». Favoritos no la usa. */
+export type SelectionAsk = {
+  s: Selection; /** Fecha, pestaña, países, ligas y filtros con los que se armó. */ scope: string;
+  /** Con filtros aplicados: partidos que quedan fuera y a cuántos de ellos les faltan datos. */ hidden: { n: number; noData: number } | null;
+  /** Consultas que deben quedar libres para que las apuestas automáticas no se pausen. */ reserve: Reserve;
+  /** No se pudo leer la cuota. */ failed: boolean;
+};
 const seasons = (n: number) => `${n} ${n === 1 ? 'temporada' : 'temporadas'}`;
 const games = (n: number) => `${n} ${n === 1 ? 'partido' : 'partidos'}`;
 const approx = (n: number) => `≈ ${n.toLocaleString('es-CO')} ${n === 1 ? 'consulta' : 'consultas'}`;
 /** ANALIZAR con datos ya guardados: muestra qué falta y cuánto costaría. Recalcular pide una segunda confirmación. */
-export function AnalyzeDialog({ o, listCall, onRun, onClose, startConfirm = false, title = 'Analizar jornada', intro, results }: { o: AnalyzeOptions; /** 1 si antes de pedir cuotas hay que renovar la lista. */ listCall: number; onRun: (w: DayWork) => void; onClose: () => void; startConfirm?: boolean;
+export function AnalyzeDialog({ o, listCall, onRun, onClose, startConfirm = false, title = 'Analizar jornada', intro, results, onRunSelection }: { onRunSelection?: (w: DayWork, s: Selection) => void; o: AnalyzeOptions; /** 1 si antes de pedir cuotas hay que renovar la lista. */ listCall: number; onRun: (w: DayWork) => void; onClose: () => void; startConfirm?: boolean;
   title?: string; intro?: ReactNode; /** Favoritos: marcadores y horarios, sin análisis ni cuotas. */ results?: { matches: number; calls: number; run: () => void } }) {
   const [confirm, setConfirm] = useState(startConfirm);
   const { odds, recalc } = o;
@@ -759,6 +815,7 @@ export function AnalyzeDialog({ o, listCall, onRun, onClose, startConfirm = fals
   }
   return (
     <BpModal title={title} onClose={onClose} foot={<button type="button" className="bp-pill" onClick={onClose}>{o.saved || results ? 'Usar lo guardado' : 'Cancelar'}</button>}>
+      {o.selection && onRunSelection && <><SelectionOption a={o.selection} remaining={o.remaining} onRun={onRunSelection} /><h4 className="bp-sel-all">Toda la jornada</h4></>}
       <p>{intro ?? (o.saved ? <><b>{o.saved}</b> análisis ya están guardados y a la vista. No se vuelven a pedir.</> : 'Todavía no hay análisis guardados para esta fecha.')}</p>
       {results && results.calls > 0 && <p><button type="button" className="bp-pill" onClick={results.run}>Actualizar resultados y horarios ({approx(results.calls)})</button> <small className="bp-muted">{games(results.matches)}. No toca análisis ni cuotas.</small></p>}
       {expired.length > 0 && <p><label><input type="checkbox" checked={renew} onChange={e => setRenew(e.target.checked)} /> Renovar también {seasons(expired.length)} de liga con datos vencidos ({approx(expired.length)})</label></p>}
@@ -772,7 +829,67 @@ export function AnalyzeDialog({ o, listCall, onRun, onClose, startConfirm = fals
   );
 }
 
-export function DayBanner({ day, plan, rows, onCancel }: { day: DayProgress | null; plan: number; rows: Row[]; onCancel: () => void }) {
+/** Opción A de ANALIZAR: solo los partidos de la vista, con su costo. No consulta nada hasta pulsar el botón. */
+export function SelectionOption({ a, remaining, onRun, startExpired = false }: { a: SelectionAsk; remaining: number | null; onRun: (w: DayWork, s: Selection) => void; startExpired?: boolean }) {
+  const [expired, setExpired] = useState(startExpired);
+  const { s } = a;
+  const w = expired ? s.withExpired : s.missing;
+  const cost = selectionCost(w);
+  const block = selectionBlock(w, remaining, a.failed, a.reserve);
+  const count = (k: 'scan' | 'comp', v: string) => s.items.filter(i => i[k] === v).length;
+  const oldData = count('scan', 'expired') + s.seasons.expired;
+  const num = (n: number) => n.toLocaleString('es-CO');
+  return (
+    <section className="bp-sel" aria-label="Analizar solo los partidos de esta vista">
+      <h4>Analizar solo los partidos de esta vista</h4>
+      <p className="bp-muted">Analiza exclusivamente los partidos correspondientes a la pestaña, fecha y filtros actuales.</p>
+      <p className="bp-sel-scope">{a.scope}</p>
+      <table className="bp-dt"><tbody>
+        <tr><td className="l">Partidos de la vista</td><td><b>{num(s.total)}</b>{s.unplayable > 0 && <small> ({s.unplayable} {s.unplayable === 1 ? 'cancelado, no se analiza' : 'cancelados, no se analizan'})</small>}</td></tr>
+        <tr><td className="l">Análisis del Escáner</td><td><b>{num(count('scan', 'valid'))}</b> vigentes · <b>{num(count('scan', 'missing'))}</b> faltan · <b>{num(count('scan', 'expired'))}</b> vencidos</td></tr>
+        <tr><td className="l">Partidos según Misma comp.</td><td><b>{num(count('comp', 'valid'))}</b> vigentes · <b>{num(count('comp', 'missing'))}</b> faltan · <b>{num(count('comp', 'expired'))}</b> vencidos</td></tr>
+        <tr><td className="l">Competiciones involucradas</td><td><b>{num(s.leagues)}</b></td></tr>
+        <tr><td className="l">Temporadas compartidas</td><td><b>{num(s.seasons.missing)}</b> faltan · <b>{num(s.seasons.expired)}</b> vencidas</td></tr>
+        <tr className="t"><td className="l">Consultas estimadas</td><td><b>{w.calls ? `≈ ${num(w.calls)}` : '0'}</b></td></tr>
+      </tbody></table>
+      {w.calls > 0 && <p className="bp-note">
+        {cost.exact > 0 && <>Seguras: {num(cost.exact)} ({[w.plan.histories.length && seasons(w.plan.histories.length), w.plan.odds.length && `cuotas de ${games(w.plan.odds.length)}`].filter(Boolean).join(' y ')}, una cada una). </>}
+        {cost.scans > 0 && <>Inciertas: ≈ {num(cost.scanCalls)} por {cost.scans} análisis, unas {CALLS_PER_SCAN} cada uno. Pueden ser menos si el servidor ya tiene parte de los datos, o más en equipos con poco historial.</>}
+      </p>}
+      {a.hidden && a.hidden.n > 0 && <p className="bp-note">Los filtros aplicados dejan fuera {games(a.hidden.n)}{a.hidden.noData > 0 ? `; a ${a.hidden.noData} todavía les faltan datos. Para analizarlos, pulsá «Quitar filtros» y volvé a abrir ANALIZAR` : ''}.</p>}
+      <p><label><input type="checkbox" checked={expired} disabled={!oldData} onChange={e => setExpired(e.target.checked)} /> Incluir también datos vencidos de esta selección{oldData ? '' : ' (no hay)'}</label></p>
+      {block && <p className={block.startsWith('No entra') ? 'bp-warn' : 'bp-note'}>{block}{!w.calls && oldData > 0 ? ' Hay datos vencidos: marcá la casilla para renovarlos.' : ''}</p>}
+      <p><button type="button" className="bp-pill on" disabled={!!block} onClick={() => onRun(w, s)}>ANALIZAR ESTA SELECCIÓN{w.calls ? ` (${approx(w.calls)})` : ''}</button></p>
+    </section>
+  );
+}
+
+/** Qué pasó con cada partido de la selección. */
+export function SelectionSummary({ r, onClose }: { r: SelectionResult; onClose: () => void }) {
+  const lines: [string, number, string?][] = [
+    ['Partidos seleccionados', r.total, r.unplayable ? `${r.unplayable} cancelados no se analizan` : undefined],
+    ['Analizados', r.analyzed, r.partial ? `${r.partial} con muestra parcial` : undefined],
+    ['Ya tenían información válida', r.already],
+    ...(r.untouched ? [['Con datos vencidos que no se renovaron', r.untouched] as [string, number]] : []),
+    ['Siguen sin información', r.withoutInfo],
+    ['Con errores', r.errors],
+    ['Sin datos del proveedor', r.noData],
+    ...(r.unprocessed ? [['Sin procesar', r.unprocessed] as [string, number]] : []),
+    ['Temporadas actualizadas', r.seasons],
+  ];
+  return (
+    <div className={`bp-dayban bp-selres ${r.stopped ? 'stop' : r.errors ? 'run' : 'ok'}`} role="status">
+      <div className="bp-row between"><b>{r.stopped ? 'ANÁLISIS DE LA SELECCIÓN DETENIDO' : 'SELECCIÓN PROCESADA'}</b><button type="button" className="bp-a" onClick={onClose}>Cerrar</button></div>
+      <dl>{lines.map(([k, n, note]) => <div key={k}><dt>{k}</dt><dd>{n.toLocaleString('es-CO')}{note && <small> ({note})</small>}</dd></div>)}
+        <div><dt>Consultas consumidas</dt><dd>{r.used == null ? 'no se pudo medir' : r.used.toLocaleString('es-CO')}<small> (estimadas ≈ {r.estimated.toLocaleString('es-CO')})</small></dd></div></dl>
+      <small>Las consultas salen del contador de la cuenta: incluyen lo que otras funciones hayan pedido en el mismo lapso.</small>
+      {r.stopped && <small className="ko">{r.stopped}</small>}
+      {r.messages.length > 0 && <details><summary>Ver errores ({r.messages.length})</summary><ul>{r.messages.slice(0, 30).map((e, i) => <li key={i}>{e}</li>)}</ul></details>}
+    </div>
+  );
+}
+
+export function DayBanner({ day, plan, rows, onCancel, selection = false }: { selection?: boolean; day: DayProgress | null; plan: number; rows: Row[]; onCancel: () => void }) {
   if (!day) return null;
   const s = summarize(day);
   const pct = s.total ? Math.round((s.done / s.total) * 100) : 0;
@@ -780,7 +897,7 @@ export function DayBanner({ day, plan, rows, onCancel }: { day: DayProgress | nu
   return (
     <div className={`bp-dayban ${day.running ? 'run' : day.stopped ? 'stop' : 'ok'}`} role="status">
       <div className="bp-row between">
-        <b>{day.running ? 'ANALIZANDO JORNADA' : day.stopped ? 'ANÁLISIS DETENIDO' : 'JORNADA ANALIZADA'} · {s.done} / {s.total} PARTIDOS</b>
+        <b>{day.running ? (selection ? 'ANALIZANDO SELECCIÓN' : 'ANALIZANDO JORNADA') : day.stopped ? 'ANÁLISIS DETENIDO' : 'JORNADA ANALIZADA'} · {s.done} / {s.total} PARTIDOS</b>
         {day.running && <button type="button" className="bp-a" onClick={onCancel}>Cancelar</button>}
       </div>
       <i className="bp-daybar-prog"><em style={{ width: `${pct}%` }} /></i>
