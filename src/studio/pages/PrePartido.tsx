@@ -18,9 +18,9 @@ import {
   type CriteriaResult, type CriteriaSet, type HtForm, type StreakKind, type StreakValue,
   SEVEN_CRITERIA, STANDARD_CRITERIA, competitionSeasons,
 } from '../prematch';
-import { RefreshHistory } from '../RefreshHistory';
+import { RefreshHistory, StreakNotice } from '../RefreshHistory';
 import { canRefresh, refreshTarget, reportFor, type RefreshSide } from '../historyRefresh';
-import { INCOMPLETE_STREAK, scannerMissing, scannerUnverified, streakGap, type HistoryReview, type StreakGap } from '../completeHistory';
+import { scannerMissing, scannerUnverified, streakGap, type HistoryReview, type StreakGap } from '../completeHistory';
 import { HOUSE_LOGOS } from '../houseLogos';
 import { evaluationHash, forgetTable, keepTable, tableFor } from '../tableReturn';
 import { AlignedBadge } from '../AlignedBadge';
@@ -1080,7 +1080,7 @@ export function IncompleteNotice({ r, scanner, onAnalyze }: { r: Row; scanner: R
   const why = (g: StreakGap) => (g.unresolved.length ? `sin resultado HT verificable: ${g.unresolved.slice(0, 5).map(m => `${shortDate(m.date)} (ID ${m.id})`).join(', ')}${g.unresolved.length > 5 ? ` y ${g.unresolved.length - 5} más` : ''}` : `sin partidos guardados desde el ${g.uncovered}`);
   return (
     <div className="bp-incomplete" role="note">
-      {sides.length > 0 && <span title={sides.map(([side, g]) => `${side}: ${why(g!)}`).join('\n')}><b>{INCOMPLETE_STREAK}</b>{sides.map(([side, g]) => <span key={side}> · {side}: {g!.lastValid ? `último partido válido ${shortDate(g!.lastValid)}` : 'sin partidos válidos'}</span>)}</span>}
+      <StreakNotice items={sides.map(([side, g]) => ({ name: side, lastValid: g!.lastValid }))} title={sides.map(([side, g]) => `${side}: ${why(g!)}`).join('\n')} />
       {late.length > 0 && <span title={late.map(m => `${shortDate(m.date)} (ID ${m.id})`).join(', ')}>ESCÁNER guardado antes de {late.length === 1 ? 'un partido ya jugado' : `${late.length} partidos ya jugados`}</span>}
       {doubtful.length > 0 && <span title={doubtful.map(m => `${shortDate(m.date)} (ID ${m.id})`).join(', ')}>ESCÁNER incluye {doubtful.length === 1 ? 'un partido' : `${doubtful.length} partidos`} con HT no verificable</span>}
       {(sides.length > 0 || report) && <RefreshHistory target={refreshTarget(r.fx)} sides={refreshSides} onAnalyze={onAnalyze} />}

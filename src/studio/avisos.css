@@ -1,0 +1,69 @@
+/* Avisos de racha incompleta y panel de ACTUALIZAR HISTÓRICO Y ANALIZAR. Un solo estilo para 1 GOL, FAVORITOS y TENDENCIAS.
+   El color solo marca el estado (punto, línea, etiqueta): nunca tiñe el fondo. Para ajustar el diseño, cambiar estas variables. */
+.studio{
+  --av-bg:#111315;--av-panel:#191c20;--av-panel2:#20242a;--av-line:#343941;--av-line2:#4a515b;
+  --av-text:#e8eaed;--av-label:#c9ced5;--av-soft:#aeb4bc;--av-warn:#e58a3a;--av-act:#f28c28;--av-ok:#35b879;--av-bad:#d9655c;
+  --av-gap:10px;--av-pad:12px;--av-r:8px;--av-fs:11.5px;
+}
+
+/* ---------- aviso contraído ---------- */
+.studio .bp-incomplete{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;background:var(--av-panel);box-shadow:inset 3px 0 0 var(--av-warn);color:var(--av-soft);font-size:var(--av-fs);line-height:1.4}
+.studio .bp-mrow>.bp-incomplete{grid-column:1/-1;padding:6px var(--pad);border-top:1px solid var(--av-line)}
+.studio .td-notice{margin:0 0 12px;padding:8px 14px;border:1px solid var(--av-line);border-radius:var(--av-r)}
+.studio .td-notice:empty{display:none}
+.studio .bp-mrow>.bp-incomplete>:is(span,.bp-refresh){position:sticky;left:var(--pad)}
+.studio .bp-incomplete>span{max-width:calc(100vw - 2*var(--pad))}
+.studio .bp-incomplete b{font-weight:700;letter-spacing:.02em;color:var(--av-warn)}
+.studio .bp-incomplete .st{font-weight:600;color:var(--av-label)}
+
+/* ---------- actualización ---------- */
+.studio .bp-refresh{display:flex;flex-wrap:wrap;align-items:center;gap:6px var(--av-gap);min-width:0;color:var(--av-soft);cursor:default}
+.studio .bp-refresh.open{flex:1 0 100%;flex-direction:column;align-items:flex-start;flex-wrap:nowrap}
+.studio .bp-refresh button{flex:none;min-height:26px;padding:3px 12px;border:1px solid var(--av-line2);border-radius:6px;background:var(--av-panel2);color:var(--av-text);font:inherit;font-weight:600;letter-spacing:.02em;cursor:pointer;transition:background .15s,border-color .15s,color .15s}
+.studio .bp-refresh button:hover:not(:disabled){border-color:var(--av-soft);background:#2a2f37}
+.studio .bp-refresh button:focus-visible{outline:2px solid var(--av-act);outline-offset:2px}
+.studio .bp-refresh button:disabled{opacity:.45;cursor:not-allowed}
+.studio .bp-refresh .bp-refresh-go{border-color:var(--av-act);background:var(--av-bg);color:var(--av-act)}
+.studio .bp-refresh .bp-refresh-go:hover:not(:disabled){border-color:var(--av-act);background:var(--av-act);color:var(--av-bg)}
+.studio .bp-refresh .bp-refresh-open{color:var(--av-act)}
+.studio .bp-refresh .bad{color:var(--av-bad)}
+
+/* panel: cabecera, resumen, detalle, resultado y acciones */
+.studio .av{--tone:var(--av-warn);width:100%;max-width:980px;overflow:hidden;border:1px solid var(--av-line);border-left:3px solid var(--av-act);border-radius:var(--av-r);background:var(--av-bg);line-height:1.45;overflow-wrap:anywhere}
+.studio .av-ok{--tone:var(--av-ok)}.studio .av-neutral{--tone:var(--av-soft)}.studio .av-error{--tone:var(--av-bad)}.studio .av-warn{--tone:var(--av-warn)}
+.studio .av>*{padding:8px var(--av-pad)}
+.studio .av>*+*{border-top:1px solid var(--av-line)}
+.studio .av-head{display:flex;flex-wrap:wrap;align-items:center;gap:4px var(--av-gap)}
+.studio .av .av-head b{flex:0 1 auto;font-size:12.5px;color:var(--av-text)}
+.studio .av-dot::before{content:'';flex:none;display:inline-block;width:7px;height:7px;margin-right:7px;border-radius:50%;background:var(--tone);vertical-align:1px}
+.studio .av-tag{flex:none;padding:1px 8px;border:1px solid var(--tone);border-radius:99px;font-size:10px;font-weight:700;letter-spacing:.04em;color:var(--tone)}
+.studio .av-sum{display:flex;flex-wrap:wrap;gap:6px 22px;margin:0;background:var(--av-panel)}
+.studio .av-sum>div{min-width:0}
+.studio .av-sum dt{font-size:10.5px;color:var(--av-soft)}
+.studio .av-sum dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums;color:var(--av-text)}
+.studio .av-list{display:grid;gap:0;margin:0;padding-top:2px;padding-bottom:2px;list-style:none}
+.studio .av-list li{display:grid;grid-template-columns:minmax(0,1fr) 52px 86px minmax(0,1.15fr);gap:2px var(--av-gap);align-items:baseline;padding:6px 0}
+.studio .av-list li+li{border-top:1px solid var(--av-panel2)}
+.studio .av-list .nm{font-weight:600;color:var(--av-text)}
+.studio .av-list small{display:block;font-size:10.5px;font-weight:400;color:var(--av-soft)}
+.studio .av-list .sc{white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--av-soft)}
+.studio .av-list .sc strong{font-weight:600;color:var(--av-text)}
+.studio .av-list .res{font-weight:600;color:var(--av-text)}
+.studio .av-end{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 20px;background:var(--av-panel)}
+.studio .av-end>div{flex:1 1 340px;min-width:0;display:grid;gap:2px}
+.studio .av-end strong{font-weight:600;color:var(--av-text)}
+.studio .av-act{display:flex;flex-wrap:wrap;gap:8px}
+
+@media (max-width:720px){
+  .studio .bp-mrow>.bp-incomplete{flex-direction:column;align-items:flex-start}
+  .studio .bp-mrow>.bp-incomplete>:is(span,.bp-refresh){max-width:calc(100vw - 2*var(--pad) - 8px)}
+  .studio .bp-mrow>.bp-incomplete>.bp-refresh.open{flex:none;width:calc(100vw - 2*var(--pad) - 8px)}
+  .studio .bp-refresh button{min-height:32px}
+  .studio .av{--av-pad:10px}
+  .studio .av-sum{display:grid;grid-template-columns:1fr 1fr;gap:5px 14px}
+  .studio .av-sum .wide{grid-column:1/-1}
+  .studio .av-sum>div:not(.wide){display:flex;justify-content:space-between;gap:8px}
+  .studio .av-list li{grid-template-columns:auto 1fr}
+  .studio .av-list :is(.nm,.res){grid-column:1/-1}
+  .studio .av-end>div{flex-basis:100%}
+}

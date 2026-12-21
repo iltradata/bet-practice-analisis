@@ -82,10 +82,6 @@ html:has(.bp-help-btn){overflow-y:scroll} /* si al abrir hiciera falta la barra 
 /* los siete títulos comparten letra, tamaño, peso, color y alineación */
 .studio .bp-head span,.studio .bp-head .mk,.studio .bp-head .c{display:flex;align-items:center;justify-content:center;padding:10px 4px;font-family:inherit;font-size:11px;font-weight:600;letter-spacing:.02em;text-align:center;color:#c4c4c9}
 .studio .bp-mrow{padding:0;border-bottom:1px solid var(--line)}
-/* Aviso de racha incompleta: segunda línea de la fila, de lado a lado */
-.studio .bp-mrow>.bp-incomplete{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:2px 16px;padding:5px var(--pad);border-top:1px solid var(--line);color:#f5b942;font-size:11px;line-height:1.4}
-.studio .bp-incomplete>span{position:sticky;left:var(--pad);max-width:calc(100vw - 2*var(--pad))}
-@media (max-width:720px){.studio .bp-mrow>.bp-incomplete{flex-direction:column;align-items:flex-start}.studio .bp-incomplete>span{max-width:calc(100vw - 80px)}}
 .studio .bp-mrow:hover{background:#0b0b0c}
 .studio .bp-mrow>*{padding:11px var(--cx);min-width:0}
 .studio .bp-mrow>:is(.bp-stat,.bp-stk){padding-left:4px;padding-right:4px}
@@ -374,14 +370,3 @@ html:has(.bp-help-btn){overflow-y:scroll} /* si al abrir hiciera falta la barra 
 @keyframes bp-tip-in{from{opacity:0}to{opacity:1}}
 @media (prefers-reduced-motion:reduce){.studio .bp-tip{animation:none}}
 @media (pointer:coarse){.studio .bp-tip .bp-tip-go{padding:14px}}
-/* Actualización del histórico bajo demanda (1 GOL, FAVORITOS y TENDENCIAS) */
-.bp-refresh{position:sticky;left:var(--pad,12px);display:flex;flex-direction:column;gap:4px;flex-basis:100%;max-width:calc(100vw - 2*var(--pad,12px));color:#f5b942;font-size:11px;cursor:default}
-.bp-refresh button{align-self:flex-start;padding:3px 10px;border:1px solid #6b4d10;border-radius:6px;background:#1a1305;color:#f5b942;font:inherit;font-weight:700;letter-spacing:.02em;cursor:pointer}
-.bp-refresh button:hover:not(:disabled){background:#2a1f08}
-.bp-refresh button:disabled{opacity:.5;cursor:not-allowed}
-.bp-refresh .bp-refresh-go{border-color:#f5b942}
-.bp-refresh-plan,.bp-refresh-report{display:flex;flex-direction:column;gap:2px;padding:6px 10px;border:1px solid #6b4d10;border-radius:8px;background:#140f04}
-.bp-refresh-report.ok{border-color:#2f6b3a;color:#7fd18b}
-.bp-refresh-act{display:flex;gap:8px;margin-top:4px}
-.bp-refresh-bad{color:#ff8a7a}
-@media (max-width:720px){.studio .bp-incomplete>.bp-refresh{flex-basis:auto;max-width:calc(100vw - 80px)}}

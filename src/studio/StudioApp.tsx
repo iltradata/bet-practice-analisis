@@ -11,6 +11,7 @@ import { PrePartido } from './pages/PrePartido';
 import './studio.css';
 import './bp.css';
 import './rediseno.css';
+import './avisos.css';
 
 const Dashboard = lazy(() => import('./pages/Dashboard').then(m => ({ default: m.Dashboard })));
 const Explorer = lazy(() => import('./pages/Explorer').then(m => ({ default: m.Explorer })));

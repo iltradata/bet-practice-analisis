@@ -165,15 +165,16 @@ describe('actualizar histórico y analizar', () => {
     for (const outcome of ['ht_no_disponible', 'no_devuelto', 'no_finalizado', 'discrepancia', 'conflicto', 'error_consulta'] as const) {
       answer = outcome;
       const html = await show(sidesOf(shared));
-      expect(html).toContain(`<b>${MESSAGES[outcome]}</b>`);
-      expect(html).toContain('Histórico compartido: no se modificó');
+      expect(html).toContain(`>${MESSAGES[outcome]}</b>`); // titular del panel
+      expect(html.includes('av-error'), outcome).toBe(outcome === 'error_consulta'); // el rojo queda solo para un error real
+      expect(html.replace(/<[^>]+>/g, '')).toContain('Histórico compartido: no se modificó');
       expect(html).toContain('ACTUALIZAR HISTÓRICO Y ANALIZAR'); // se puede volver a pedir más adelante
       expect(html).not.toContain('sincronizado');
     }
     providerHt = [0, 1];
     const done = await show([]);
     expect(done).toContain('HISTÓRICO ACTUALIZADO Y SINCRONIZADO');
-    expect(done).toContain('HT 0-1');
+    expect(done.replace(/<[^>]+>/g, '')).toContain('HT 0-1');
     expect(done).toContain('HT verificado guardado y sincronizado');
     expect([...disk.keys()].filter(k => !k.startsWith('hist:'))).toEqual([]); // en el navegador solo queda el histórico
   });
