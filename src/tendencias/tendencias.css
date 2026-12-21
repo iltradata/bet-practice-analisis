@@ -278,3 +278,6 @@
 .td .td-alnote.unsure{border-color:#4a3a10;background:#141006;color:#e9d9a6}
 .td .td-alnote.unsure .td-alhead small,.td .td-alnote.unsure .td-link{color:#e9d9a6}
 .td b.td-unsure,.td p.td-unsure{color:#ffb43a}
+.td .td-refresh{display:flex;padding:8px 14px}
+.td .td-refresh .bp-refresh{position:static;max-width:none;font-size:12px}
+.td .td-refresh:empty{display:none}

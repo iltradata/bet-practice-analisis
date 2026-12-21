@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { savedEvidence, type StudioFixture } from '../studio/data';
 import { INCOMPLETE_STREAK, analysisGap, streakGap } from '../studio/completeHistory';
+import { RefreshHistory } from '../studio/RefreshHistory';
+import { refreshTarget, reportFor } from '../studio/historyRefresh';
 import { buildTeamIndex } from '../studio/engine';
 import { competitionEs, countryEs } from '../studio/competitions';
 import { backToFavorites, backToTable } from '../studio/tableReturn';
@@ -281,6 +283,9 @@ function Analysis({ fx, nav, first, onNav }: { fx: StudioFixture; nav: Nav; firs
         : empty ? <Empty title="Sin partidos guardados para estos equipos">{universe === 'all' ? 'Este partido no tiene un análisis guardado del Escáner. Probá con «Esta competición».' : 'Esta competición no tiene partidos guardados de estos equipos. Probá con «Todas».'}</Empty>
           : <>
             {incomplete.length > 0 && <p className="td-incomplete" role="note"><b>{INCOMPLETE_STREAK}</b>{incomplete.map(t => <span key={t.side}> · {t.name}: {t.gap?.lastValid ? `último partido válido ${shortDate(t.gap.lastValid)}` : 'sin partidos válidos'}</span>)}</p>}
+            {universe === 'competition' && !swapped && (incomplete.length > 0 || reportFor(fx.id)) && <div className="td-incomplete td-refresh">
+              <RefreshHistory target={refreshTarget(fx)} sides={incomplete.map(t => ({ side: t.side === 'home' ? 'Local' as const : 'Visitante' as const, team: t.id, name: t.name, gap: t.gap! }))} />
+            </div>}
             <Warnings teams={teams} size={view === 'mercados' ? 20 : size} view={view} seasons={universe === 'competition' ? comp.missing : []} league={league} cup={comp.kind === 'cup'} />
             <Views view={view} teams={teams} size={size} league={league} ranks={ranks} alignment={alignment} />
           </>}

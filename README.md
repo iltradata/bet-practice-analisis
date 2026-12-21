@@ -70,6 +70,12 @@ Todas pasan por `APIQuotaManager` y requieren sesión aprobada. Las respuestas s
 
 **Orden de lectura:** memoria → IndexedDB → copia central del servidor → API-Football. Vencer no es borrar: lo guardado se muestra siempre con su fecha. Un análisis de las siete frecuencias no vence por reloj, sino cuando termina un partido anterior que entra en su muestra. Abrir, cambiar de fecha, filtrar o navegar no consulta al proveedor; lo que falta se informa y se pide con un botón (única excepción: la lista de una fecha que nadie abrió antes, 1 consulta). **Ajustes → Datos guardados** muestra lo que hay en el servidor y en el navegador; el propietario puede subir desde ahí lo que su navegador ya tenía (`src/studio/central.ts`).
 
+- `POST /api/v1/betpractice/history-refresh/plan` y `/run`, y `GET /history-refresh/changes`: actualización del histórico bajo demanda.
+  - Con aviso de racha incompleta, 1 GOL, FAVORITOS y TENDENCIAS ofrecen «ACTUALIZAR HISTÓRICO Y ANALIZAR», con un único servicio (`src/studio/historyRefresh.ts`).
+  - Muestra la estimación, las consultas disponibles y la reserva antes de consultar; se puede cancelar.
+  - Consulta solo los fixtures que faltan y guarda la corrección en la copia compartida.
+  - Las demás sesiones la reciben al abrir la página. Mostrar una fila no consulta nada.
+
 ## Limitaciones del proveedor / integración
 
 - Sin cuotas históricas: el backtesting liquida con cuota fija declarada (hipótesis visible).

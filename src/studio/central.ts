@@ -92,6 +92,9 @@ export async function centralRead(wanted: { key: string; at?: number }[]): Promi
   return out;
 }
 
+/** Vuelve a preguntar estas claves aunque se hayan consultado hace poco (una corrección compartida las cambió). */
+export const centralForget = (keys: string[]) => { for (const k of keys) asked.delete(k); };
+
 /** ¿La última lectura falló y está en pausa? Entonces «no vino» no significa «no existe». Solo informa. */
 export const centralPaused = () => Date.now() < pausedUntil;
 

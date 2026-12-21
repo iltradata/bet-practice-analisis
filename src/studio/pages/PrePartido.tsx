@@ -18,6 +18,8 @@ import {
   type CriteriaResult, type CriteriaSet, type HtForm, type StreakKind, type StreakValue,
   SEVEN_CRITERIA, STANDARD_CRITERIA, competitionSeasons,
 } from '../prematch';
+import { RefreshHistory } from '../RefreshHistory';
+import { refreshTarget, reportFor, type RefreshSide } from '../historyRefresh';
 import { INCOMPLETE_STREAK, scannerMissing, scannerUnverified, streakGap, type HistoryReview, type StreakGap } from '../completeHistory';
 import { HOUSE_LOGOS } from '../houseLogos';
 import { evaluationHash, forgetTable, keepTable, tableFor } from '../tableReturn';
@@ -1062,20 +1064,26 @@ export function SearchList({ items, selected, onToggle }: { items: { id: string;
 }
 
 /** Aviso de la fila cuando la racha no puede darse por actual, o cuando el ESCÁNER guardado es anterior a un partido ya jugado. */
-export function IncompleteNotice({ r, scanner }: { r: Row; scanner: RealAnalysis | null }) {
+export function IncompleteNotice({ r, scanner, onAnalyze }: { r: Row; scanner: RealAnalysis | null; /** Abre el análisis del partido. */ onAnalyze?: () => void }) {
   const s = [...r.streaks.values()][0];
   const sides = s ? ([['Local', s.home.incomplete], ['Visitante', s.away.incomplete]] as const).filter(([, g]) => g) : [];
+  const refreshSides: RefreshSide[] = sides.map(([side, g]) => {
+    const t = side === 'Local' ? r.fx.home_team : r.fx.away_team;
+    return { side, team: t.id ?? -1, name: t.name, gap: g! };
+  });
   const { late, doubtful } = useMemo(() => (r.saved ? { late: [], doubtful: [] } : {
     late: scannerMissing(savedEvidence(), scanner, [r.fx.home_team.id, r.fx.away_team.id], Date.parse(r.fx.date)),
     doubtful: scannerUnverified(savedEvidence(), scanner),
   }), [r, scanner]);
-  if (!sides.length && !late.length && !doubtful.length) return null;
+  const report = reportFor(r.fx.id);
+  if (!sides.length && !late.length && !doubtful.length && !report) return null;
   const why = (g: StreakGap) => (g.unresolved.length ? `sin resultado HT verificable: ${g.unresolved.slice(0, 5).map(m => `${shortDate(m.date)} (ID ${m.id})`).join(', ')}${g.unresolved.length > 5 ? ` y ${g.unresolved.length - 5} más` : ''}` : `sin partidos guardados desde el ${g.uncovered}`);
   return (
     <div className="bp-incomplete" role="note">
       {sides.length > 0 && <span title={sides.map(([side, g]) => `${side}: ${why(g!)}`).join('\n')}><b>{INCOMPLETE_STREAK}</b>{sides.map(([side, g]) => <span key={side}> · {side}: {g!.lastValid ? `último partido válido ${shortDate(g!.lastValid)}` : 'sin partidos válidos'}</span>)}</span>}
       {late.length > 0 && <span title={late.map(m => `${shortDate(m.date)} (ID ${m.id})`).join(', ')}>ESCÁNER guardado antes de {late.length === 1 ? 'un partido ya jugado' : `${late.length} partidos ya jugados`}</span>}
       {doubtful.length > 0 && <span title={doubtful.map(m => `${shortDate(m.date)} (ID ${m.id})`).join(', ')}>ESCÁNER incluye {doubtful.length === 1 ? 'un partido' : `${doubtful.length} partidos`} con HT no verificable</span>}
+      {(sides.length > 0 || report) && <RefreshHistory target={refreshTarget(r.fx)} sides={refreshSides} onAnalyze={onAnalyze} />}
     </div>
   );
 }
@@ -1197,7 +1205,7 @@ export function MatchRow({ aligned, alignedHref = '', onAligned, r, cols, market
         </div>
         );
       })()}
-      <IncompleteNotice r={r} scanner={scanner === 'error' ? null : scanner} />
+      <IncompleteNotice r={r} scanner={scanner === 'error' ? null : scanner} onAnalyze={onOpen} />
     </div>
   );
 }

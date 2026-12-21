@@ -10,7 +10,7 @@ import type { HistMatch } from './engine';
 import type { FavOrigin } from './favorites';
 import type { DayPlan, SavedState } from './dayAnalysis';
 import { trace } from './trace';
-import { centralPaused, centralRead } from './central';
+import { centralForget, centralPaused, centralRead } from './central';
 import { Evidence, SPAN as PLAYED, completeHistory, type HistoryReview } from './completeHistory';
 import { analysisFinals, missingFinals, rebuildStats, type RebuiltStats } from './rebuiltStats';
 
@@ -28,7 +28,7 @@ export type StudioFixture = RealFixture & {
   legacyOrigin?: boolean;
 };
 
-type RawHistory = {
+export type RawHistory = {
   league: { id: number; season: number; name?: string; country?: string | null; logo?: string | null; flag?: string | null };
   matches: {
     id: number; date: string; round?: string | null; status: string;
@@ -41,6 +41,10 @@ type RawHistory = {
   /** Vencimiento de la caché compartida del backend (ausente en respuestas de versiones anteriores). */
   expires_at?: string | null;
   data_status: string;
+  /** Correcciones puntuales de la copia compartida (fixture, valor anterior y nuevo, fuente y fecha). */
+  corrections?: { id: number; field: string; before: unknown; after: unknown; source: string; at: string }[];
+  /** Respuestas distintas para un dato ya verificado: el partido no cuenta hasta validarlo. */
+  conflicts?: { id: number; field: string; kept: unknown; received: unknown; source: string; at: string | null }[];
 };
 
 export type LeagueHistory = {
@@ -139,12 +143,13 @@ const memory = new Map<string, LeagueHistory>();
 const failedHistories = new Set<string>();
 
 export function toHistory(raw: RawHistory, fromCache = false): LeagueHistory {
+  const blocked = new Set((raw.conflicts ?? []).map(c => c.id)); // con un conflicto, el HT no se da por verificado
   return {
     leagueId: raw.league.id, season: raw.league.season, name: raw.league.name ?? null, country: raw.league.country ?? null,
     logo: raw.league.logo ?? null, flag: raw.league.flag ?? null, closed: raw.season_closed, savedAt: raw.updated_at, expiresAt: raw.expires_at ?? null, fromCache,
     matches: raw.matches.map(m => ({
       id: m.id, date: m.date, t: Date.parse(m.date), round: m.round, status: m.status, home: m.home, away: m.away,
-      ft: m.ft, ht: m.ht, leagueId: raw.league.id, season: raw.league.season,
+      ft: m.ft, ht: blocked.has(m.id) ? null : m.ht, leagueId: raw.league.id, season: raw.league.season,
     })),
   };
 }
@@ -155,6 +160,47 @@ function fresh(h: LeagueHistory) {
   // Una temporada cerrada ya no cambia: 90 días como mínimo desde que se comprobó (si el backend informa vencimiento, es que la sabe cerrada).
   const until = expiryOf(h.expiresAt, at, h.closed ? CLOSED_TTL : CURRENT_TTL);
   return Date.now() < (h.closed && h.expiresAt && at >= Date.UTC(h.season + 1, 7, 1) ? Math.max(until, at + CLOSED_KEEP) : until);
+}
+
+// ---------- correcciones compartidas ----------
+const adoptedListeners = new Set<(key: string, h: LeagueHistory) => void>();
+/** Guarda en este navegador la versión de la copia compartida que devolvió el servidor y la muestra en las pantallas abiertas. */
+export async function adoptHistory(raw: RawHistory): Promise<LeagueHistory> {
+  const key = `hist:${raw.league.id}:${raw.league.season}`;
+  await setValue('cache', key, raw).catch(() => undefined);
+  const h = toHistory(raw, true);
+  memory.set(key, h);
+  for (const f of adoptedListeners) f(key.slice(5), h);
+  return h;
+}
+
+/** Partido de una liga en los históricos guardados (o en las listas del día): temporada, equipos y fecha. Solo lee. */
+export function locateMatch(leagueId: number, id: number): { season: number; home_id: number | null; away_id: number | null; date: string; inHistory: boolean } | null {
+  for (const [key, h] of memory) {
+    if (!key.startsWith(`hist:${leagueId}:`)) continue;
+    const m = h.matches.find(x => x.id === id);
+    if (m) return { season: h.season, home_id: m.home.id, away_id: m.away.id, date: m.date, inHistory: true };
+  }
+  const k = evidence.known.get(id);
+  return k && k.leagueId === leagueId && k.season != null ? { season: k.season, home_id: k.home?.id ?? null, away_id: k.away?.id ?? null, date: k.date, inHistory: false } : null;
+}
+
+const CORRECTIONS_KEY = 'history-corrections-at';
+/** Al abrir la página: los históricos que alguna sesión corrigió desde la última vez se vuelven a leer de la copia central.
+ *  Lee el servidor propio, nunca API-Football. Sin servidor o sin sesión no cambia nada. */
+async function syncCorrections(): Promise<void> {
+  const since = await getValue<number>('cache', CORRECTIONS_KEY, 0).catch(() => 0);
+  const r = await fetch(new URL(`${REAL_API_BASE}/api/v1/betpractice/history-refresh/changes?since=${since}`), { credentials: 'include', cache: 'no-store', signal: AbortSignal.timeout(15_000) })
+    .then(x => (x.ok ? x.json() as Promise<{ items: { key: string; at: number }[] }> : null)).catch(() => null);
+  if (!r?.items?.length) return;
+  const keys = r.items.map(i => i.key);
+  centralForget(keys);
+  const local = await Promise.all(keys.map(async k => (memory.has(k) || await getValue('cache', k, null).catch(() => null) ? k : null)));
+  const own = local.filter((k): k is string => !!k).map(k => k.slice(5));
+  for (const k of own) if (!memory.has(`hist:${k}`)) await savedHistory(...(k.split(':').map(Number) as [number, number]));
+  const got = own.length ? await centralHistories(own) : new Map<string, LeagueHistory>();
+  for (const [k, h] of got) for (const f of adoptedListeners) f(k, h);
+  if (got.size === own.length) await setValue('cache', CORRECTIONS_KEY, Math.max(...r.items.map(i => i.at))).catch(() => undefined);
 }
 
 /** Un histórico nuevo no reemplaza al guardado si llega vacío o con una caída grande de partidos (respuesta incompleta). */
@@ -283,6 +329,7 @@ function prepareEvidence(): Promise<void> {
       }
     }).catch(() => undefined);
     await Promise.race([central, new Promise(resolve => setTimeout(resolve, 5000))]);
+    void syncCorrections().catch(() => undefined);
   })();
 }
 export const savedEvidence = () => evidence;
@@ -458,6 +505,8 @@ export function useHistories(keys: { leagueId: number; season: number }[], netwo
       setHistories(prev => (prev.get(k) === h ? prev : new Map(prev).set(k, h)));
       setStatus(prev => (prev.get(k) === 'ready' ? prev : new Map(prev).set(k, 'ready')));
     };
+    const adopted = (k: string, h: LeagueHistory) => { if (wanted.includes(k)) show(k, h); };
+    adoptedListeners.add(adopted);
     const ask = (k: string, request: Promise<LeagueHistory>) => request.then(h => show(k, h)).catch((e: RealApiError) => {
       if (!alive) return;
       setStatus(prev => new Map(prev).set(k, 'error'));
@@ -465,7 +514,7 @@ export function useHistories(keys: { leagueId: number; season: number }[], netwo
     });
     if (network === 'stale') {
       for (const k of wanted) if (!histories.has(k)) void ask(k, loadHistory(...ids(k)));
-      return () => { alive = false; };
+      return () => { alive = false; adoptedListeners.delete(adopted); };
     }
     void (async () => {
       const found = new Set<string>(); const rest: string[] = [];
@@ -487,7 +536,7 @@ export function useHistories(keys: { leagueId: number; season: number }[], netwo
         void ask(k, request);
       }
     })();
-    return () => { alive = false; };
+    return () => { alive = false; adoptedListeners.delete(adopted); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signature, network, version]);
   const oldest = useMemo(() => {
