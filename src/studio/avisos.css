@@ -55,9 +55,11 @@
 .studio .av-act{display:flex;flex-wrap:wrap;gap:8px}
 
 @media (max-width:720px){
+  .studio .bp-incomplete{--av-w:calc(100vw - 2*var(--pad) - 8px)}
+  .studio .bp-favs .bp-incomplete{--av-w:calc(100vw - 2*var(--pad) - 44px)} /* la tabla de FAVORITOS tiene margen propio */
   .studio .bp-mrow>.bp-incomplete{flex-direction:column;align-items:flex-start}
-  .studio .bp-mrow>.bp-incomplete>:is(span,.bp-refresh){max-width:calc(100vw - 2*var(--pad) - 8px)}
-  .studio .bp-mrow>.bp-incomplete>.bp-refresh.open{flex:none;width:calc(100vw - 2*var(--pad) - 8px)}
+  .studio .bp-mrow>.bp-incomplete>:is(span,.bp-refresh){max-width:var(--av-w)}
+  .studio .bp-mrow>.bp-incomplete>.bp-refresh.open{flex:none;width:var(--av-w)}
   .studio .bp-refresh button{min-height:32px}
   .studio .av{--av-pad:10px}
   .studio .av-sum{display:grid;grid-template-columns:1fr 1fr;gap:5px 14px}
