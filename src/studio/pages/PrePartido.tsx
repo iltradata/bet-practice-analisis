@@ -19,7 +19,7 @@ import {
   SEVEN_CRITERIA, STANDARD_CRITERIA, competitionSeasons,
 } from '../prematch';
 import { RefreshHistory } from '../RefreshHistory';
-import { refreshTarget, reportFor, type RefreshSide } from '../historyRefresh';
+import { canRefresh, refreshTarget, reportFor, type RefreshSide } from '../historyRefresh';
 import { INCOMPLETE_STREAK, scannerMissing, scannerUnverified, streakGap, type HistoryReview, type StreakGap } from '../completeHistory';
 import { HOUSE_LOGOS } from '../houseLogos';
 import { evaluationHash, forgetTable, keepTable, tableFor } from '../tableReturn';
@@ -1075,7 +1075,7 @@ export function IncompleteNotice({ r, scanner, onAnalyze }: { r: Row; scanner: R
     late: scannerMissing(savedEvidence(), scanner, [r.fx.home_team.id, r.fx.away_team.id], Date.parse(r.fx.date)),
     doubtful: scannerUnverified(savedEvidence(), scanner),
   }), [r, scanner]);
-  const report = reportFor(r.fx.id);
+  const report = canRefresh(refreshTarget(r.fx)) && reportFor(r.fx.id); // el partido ya empezó: no queda nada que mostrar
   if (!sides.length && !late.length && !doubtful.length && !report) return null;
   const why = (g: StreakGap) => (g.unresolved.length ? `sin resultado HT verificable: ${g.unresolved.slice(0, 5).map(m => `${shortDate(m.date)} (ID ${m.id})`).join(', ')}${g.unresolved.length > 5 ? ` y ${g.unresolved.length - 5} más` : ''}` : `sin partidos guardados desde el ${g.uncovered}`);
   return (

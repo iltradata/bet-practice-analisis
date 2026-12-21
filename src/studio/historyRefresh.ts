@@ -1,34 +1,60 @@
 // Actualización del histórico bajo demanda: un único servicio para 1 GOL, FAVORITOS y TENDENCIAS.
 // Solo se consulta a API-Football cuando el usuario lo pide y confirma la estimación; mostrar una fila o abrir una
 // pestaña no consulta nada. El servidor decide el costo, comprueba la cuota (con la reserva de 2.000 consultas para el
-// resto de BET PRACTICE) y guarda lo recuperado en la copia compartida, por fixture.
+// resto de BET PRACTICE) y guarda en la copia compartida solo los HT verificados, por fixture. Únicamente para partidos
+// que todavía no empezaron. El resultado de cada consulta se muestra en pantalla y no se guarda en ningún lado.
 import { REAL_API_BASE, RealApiError } from '../realApi';
 import type { StreakGap } from './completeHistory';
 import { adoptHistory, locateMatch, type RawHistory } from './data';
+import { isUpcoming } from './filters';
 
 export type RefreshSide = { side: 'Local' | 'Visitante'; team: number; name: string; gap: StreakGap };
-export type RefreshTarget = { fixtureId: number; kickoff: string; leagueId: number | null; season: number | null; home: { id: number | null; name: string }; away: { id: number | null; name: string } };
+export type RefreshTarget = { fixtureId: number; kickoff: string; /** Estado del proveedor. */ status: string; leagueId: number | null; season: number | null; home: { id: number | null; name: string }; away: { id: number | null; name: string } };
 type Wanted = { id: number; home_id: number | null; away_id: number | null; date: string };
 export type RefreshBody = { league: number; season: number; fixture_id: number; kickoff: string; teams: number[]; ids: Wanted[]; sequence_teams: number[] };
 export type RefreshPlan = {
   key: string; items: { id: number; state: 'ht_faltante' | 'ausente' | 'ya_verificado' | 'conflicto'; date: string | null }[]; need: number[];
   sequence_teams: number[]; requests: number; available: number; reserve: number; usable: number; allowed: boolean; last_valid: Record<string, string | null>;
 };
+/** Qué pasó con cada partido consultado (o con los últimos partidos de un equipo). Es temporal: solo para la pantalla. */
+export const MESSAGES = {
+  recuperado: 'HISTÓRICO ACTUALIZADO Y SINCRONIZADO',
+  ya_verificado: 'HISTÓRICO SIN CAMBIOS',
+  ht_no_disponible: 'CONSULTA REALIZADA — HT NO DISPONIBLE',
+  no_devuelto: 'FIXTURE NO DEVUELTO POR EL PROVEEDOR',
+  no_finalizado: 'PARTIDO TODAVÍA NO FINALIZADO',
+  discrepancia: 'CONFLICTO DE IDENTIFICACIÓN',
+  conflicto: 'CONFLICTO DE IDENTIFICACIÓN',
+  error_consulta: 'ERROR DE CONSULTA',
+  cuota_insuficiente: 'CONSULTA NO EJECUTADA — CUOTA INSUFICIENTE',
+  no_ejecutada: 'CONSULTA NO EJECUTADA',
+} as const;
+export type Outcome = keyof typeof MESSAGES;
+type Score = { home: number; away: number } | null;
+export type FixtureResult = { id: number | null; team?: number; result: Outcome; home?: string | null; away?: string | null; status?: string | null; ft?: Score; ht?: Score };
+/** Encabezado de la operación: si se guardó un HT, eso; si no, lo que más atención pide. */
+const HEADLINE: Outcome[] = ['recuperado', 'cuota_insuficiente', 'error_consulta', 'no_ejecutada', 'conflicto', 'discrepancia', 'no_finalizado', 'no_devuelto', 'ht_no_disponible'];
+export function headline(results: RefreshResult[]): string {
+  const seen = new Set(results.flatMap(r => r.results.map(x => x.result)));
+  return MESSAGES[HEADLINE.find(o => seen.has(o)) ?? 'ya_verificado'];
+}
 export type RefreshResult = {
-  status: RefreshStatus; requests_used: number; requests_planned: number; outcomes: Record<string, string>; recovered: number[]; still_missing: number[];
+  requests_used: number; requests_planned: number; outcomes: Record<string, string>; recovered: number[]; still_missing: number[];
   conflicts: number[]; already_verified: number[]; last_valid_before: Record<string, string | null>; last_valid_after: Record<string, string | null>;
   error: { code: string; message: string } | null; quota_before: { available: number; reserve: number; usable: number } | null;
-  quota_after: { available: number; reserve: number; usable: number } | null; document: RawHistory | null; synced: boolean;
+  quota_after: { available: number; reserve: number; usable: number } | null; document: RawHistory | null;
+  /** Solo si el servidor escribió un HT verificado; recibir la copia no es guardar. */ synced: boolean;
+  results: FixtureResult[];
 };
-export const STATUSES = ['HISTÓRICO ACTUALIZADO', 'ACTUALIZACIÓN PARCIAL', 'HISTÓRICO SIN CAMBIOS', 'HISTÓRICO NO ACTUALIZADO', 'CONFLICTO PENDIENTE DE VALIDACIÓN'] as const;
-export type RefreshStatus = (typeof STATUSES)[number];
 /** Partidos del aviso que no son de esta competición: no están en su histórico (los usa el análisis del Escáner). */
 export type Outside = { id: number; date: string };
 /** El partido a analizar, tal como lo muestran las tres pantallas. */
-export const refreshTarget = (fx: { id: number; date: string; league_id?: number | null; league_season?: number | null; home_team: { id: number | null; name: string }; away_team: { id: number | null; name: string } }): RefreshTarget => ({
-  fixtureId: fx.id, kickoff: fx.date, leagueId: fx.league_id ?? null, season: fx.league_season ?? null,
+export const refreshTarget = (fx: { id: number; date: string; status: { short: string }; league_id?: number | null; league_season?: number | null; home_team: { id: number | null; name: string }; away_team: { id: number | null; name: string } }): RefreshTarget => ({
+  fixtureId: fx.id, kickoff: fx.date, status: fx.status.short, leagueId: fx.league_id ?? null, season: fx.league_season ?? null,
   home: { id: fx.home_team.id, name: fx.home_team.name }, away: { id: fx.away_team.id, name: fx.away_team.name },
 });
+/** Solo partidos «por jugar» (la misma regla del filtro Por jugar): nunca en juego, terminados, aplazados ni cancelados. */
+export const canRefresh = (t: RefreshTarget, now = Date.now()) => isUpcoming(t.status, t.kickoff, now);
 export type Prepared = { bodies: RefreshBody[]; outside: Outside[] };
 
 /**
@@ -58,6 +84,22 @@ export function prepareRefresh(target: RefreshTarget, sides: RefreshSide[], loca
   return { bodies: [...bodies.values()].filter(b => b.ids.length || b.sequence_teams.length), outside };
 }
 
+/** El servidor no ejecutó lo pedido y dice por qué. */
+class Refused extends RealApiError {
+  constructor(readonly code: string, message: string, kind: ConstructorParameters<typeof RealApiError>[1]) { super(message, kind); }
+}
+const NO_QUOTA = new Set(['quota_reserved', 'quota_unknown']);
+/** Una temporada que no llegó a completarse: se informa sin perder lo que ya se guardó en las otras. */
+function failed(plan: RefreshPlan, x: unknown): RefreshResult {
+  const result: Outcome = !(x instanceof Refused) ? 'error_consulta' : NO_QUOTA.has(x.code) ? 'cuota_insuficiente' : 'no_ejecutada';
+  return {
+    requests_used: 0, requests_planned: plan.requests, outcomes: {}, recovered: [], still_missing: [], conflicts: [], already_verified: [],
+    last_valid_before: plan.last_valid, last_valid_after: plan.last_valid, error: { code: result, message: (x as Error).message },
+    quota_before: null, quota_after: null, document: null, synced: false,
+    results: [...plan.need.map(id => ({ id, result })), ...plan.sequence_teams.map(team => ({ id: null, team, result }))],
+  };
+}
+
 async function post<T>(path: string, body: unknown): Promise<T> {
   let r: Response;
   try {
@@ -66,10 +108,10 @@ async function post<T>(path: string, body: unknown): Promise<T> {
       headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     });
   } catch { throw new RealApiError('No se pudo conectar con el servidor.', 'connection'); }
-  const data = await r.json().catch(() => null) as (T & { detail?: { message?: string } }) | null;
+  const data = await r.json().catch(() => null) as (T & { detail?: { code?: string; message?: string } }) | null;
   if (!r.ok) {
     const message = data?.detail?.message ?? (r.status === 401 || r.status === 403 ? 'Solo las cuentas propietarias pueden actualizar históricos.' : `El servidor respondió con estado ${r.status}.`);
-    throw new RealApiError(message, r.status === 429 ? 'rate_limit' : r.status === 401 || r.status === 403 ? 'unauthorized' : 'provider');
+    throw new Refused(data?.detail?.code ?? '', message, r.status === 429 ? 'rate_limit' : r.status === 401 || r.status === 403 ? 'unauthorized' : 'provider');
   }
   if (!data || typeof data !== 'object') throw new RealApiError('El servidor devolvió una respuesta inválida.', 'provider');
   return data;
@@ -100,24 +142,17 @@ export const planRefresh = (bodies: RefreshBody[]) => Promise.all(bodies.map(b =
 export async function runRefresh(bodies: RefreshBody[], plans: RefreshPlan[]): Promise<RefreshResult[]> {
   const out: RefreshResult[] = [];
   for (const [i, b] of bodies.entries()) {
-    const r = await post<RefreshResult>('/run', { ...b, confirmed_requests: plans[i].requests });
+    let r: RefreshResult;
+    try { r = await post<RefreshResult>('/run', { ...b, confirmed_requests: plans[i].requests }); } catch (x) { out.push(failed(plans[i], x)); continue; }
     if (r.document) await adoptHistory(r.document);
     out.push(r);
   }
   return out;
 }
 
-/** Un solo estado para todas las temporadas actualizadas. */
-export function overall(results: RefreshResult[]): RefreshStatus {
-  const has = (s: RefreshStatus) => results.some(r => r.status === s);
-  if (has('CONFLICTO PENDIENTE DE VALIDACIÓN')) return 'CONFLICTO PENDIENTE DE VALIDACIÓN';
-  const good = has('HISTÓRICO ACTUALIZADO') || has('ACTUALIZACIÓN PARCIAL');
-  if (good) return results.every(r => r.status === 'HISTÓRICO ACTUALIZADO') ? 'HISTÓRICO ACTUALIZADO' : 'ACTUALIZACIÓN PARCIAL';
-  return has('HISTÓRICO NO ACTUALIZADO') ? 'HISTÓRICO NO ACTUALIZADO' : 'HISTÓRICO SIN CAMBIOS';
-}
-
-// ---------- último resultado por partido (se ve en las tres pantallas) ----------
-export type RefreshReport = { at: number; status: RefreshStatus; results: RefreshResult[]; outside: Outside[]; teams: { team: number; name: string }[]; error?: string };
+// ---------- último resultado por partido ----------
+// Solo en memoria, para verlo en las tres pantallas: se pierde al recargar y no se envía a ningún lado.
+export type RefreshReport = { headline: string; results: RefreshResult[]; outside: Outside[]; teams: { team: number; name: string }[] };
 const reports = new Map<number, RefreshReport>();
 const listeners = new Set<() => void>();
 export const reportFor = (fixtureId: number) => reports.get(fixtureId) ?? null;
