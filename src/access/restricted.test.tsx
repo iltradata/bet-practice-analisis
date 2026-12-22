@@ -1,10 +1,14 @@
-// AJUSTES y PERFIL: solo con la confirmación del servidor; sin ella no se muestran ni se abren por enlace.
+// AJUSTES, PERFIL y ACCESOS: solo para las cuentas propietarias, con la confirmación del servidor; para el resto no existen.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { createAccessApi } from './accessApi';
-import { NAV, RESTRICTED, Restricted, navFor } from '../studio/StudioApp';
+import { createAccessApi, isOwnerSession, type Me } from './accessApi';
+import { sessionChange } from './AccessGate';
+import { NAV, RESTRICTED, Restricted, Shell, navFor, pageFor, titleFor } from '../studio/StudioApp';
 import { StudioProvider } from '../studio/store';
 import appSource from '../studio/StudioApp.tsx?raw';
+import gateSource from './AccessGate.tsx?raw';
+import apiSource from './accessApi.ts?raw';
+import mainSource from '../main.tsx?raw';
 
 afterEach(() => vi.unstubAllGlobals());
 const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
@@ -38,11 +42,79 @@ describe('AJUSTES y PERFIL', () => {
       expect(await api.canConfigure()).toBe(false);
     }
   });
-  it('por enlace directo no se dibuja nada antes de verificar, ni siquiera con permiso previo', () => {
-    for (const allowed of [false, true]) {
-      const html = renderToStaticMarkup(<StudioProvider><Restricted allowed={allowed} apiBase="https://back.test"><p>CONTENIDO PRIVADO</p></Restricted></StudioProvider>);
+  it('por enlace directo no se dibuja nada antes de verificar', () => {
+    for (const need of ['canConfigure', 'canManage'] as const) {
+      const html = renderToStaticMarkup(<StudioProvider><Restricted need={need} apiBase="https://back.test"><p>CONTENIDO PRIVADO</p></Restricted></StudioProvider>);
       expect(html).not.toContain('CONTENIDO PRIVADO');
     }
-    for (const page of RESTRICTED) expect(appSource).toContain(`page === '${page}' && <Restricted`);
+    for (const page of [...RESTRICTED, 'accesos']) expect(appSource).toContain(`page === '${page}' && <Restricted`);
+  });
+});
+
+const account = (email: string | null, extra: Partial<Me> = {}): Me => ({ authenticated: true, is_admin: false, email, can_manage: false, can_configure: false, platforms: { betpractice: 'approved', scanner: 'none' }, ...extra });
+const HOTMAIL = account('duenio_0925@hotmail.com', { can_manage: true, can_configure: true });
+const GMAIL = account('duenio0925@gmail.com', { can_manage: true, can_configure: true });
+const COMMON = account('comun@example.com');
+const NOBODY = account(null, { authenticated: false });
+const PRIVATE = ['configuracion', 'perfil', 'accesos'];
+const screen = (me: Me, hash: string) => {
+  vi.stubGlobal('window', { location: { hash } });
+  return renderToStaticMarkup(<StudioProvider><Shell access={{ me, logout: async () => {}, refresh: async () => {} }} apiBase="https://back.test" /></StudioProvider>);
+};
+const tabs = (html: string) => [...html.matchAll(/class="bp-pill[^"]*"[^>]*>([^<]+)</g)].map(m => m[1]);
+
+describe('qué ve cada cuenta', () => {
+  it.each([['Hotmail', HOTMAIL], ['Gmail', GMAIL]])('propietario %s: todas las pestañas y páginas', (_, me) => {
+    expect(tabs(screen(me, '#/prepartido'))).toEqual(['1 GOL PRIMER TIEMPO', 'TENDENCIAS DE LOS EQUIPOS', 'FAVORITOS', 'AJUSTES', 'PERFIL', 'ACCESOS']);
+    for (const page of ['prepartido', 'tendencias', 'favoritos', ...PRIVATE, 'cuota-real', 'explorar', 'backtesting']) expect(pageFor(page, me)).toBe(page);
+  });
+  it('cuenta común: solo las tres deportivas, en cualquier dirección y sin rastro del resto', () => {
+    for (const hash of ['', '#/tendencias', '#/favoritos', '#/configuracion', '#/perfil', '#/accesos', '#/propietario', '#/demo']) {
+      const html = screen(COMMON, hash);
+      expect(tabs(html)).toEqual(['1 GOL PRIMER TIEMPO', 'TENDENCIAS DE LOS EQUIPOS', 'FAVORITOS']);
+      expect(html).not.toMatch(/ajustes|perfil|accesos|configuracion|propietario|administra/i);
+    }
+  });
+  it('cuenta común: una dirección privada, conservada o desconocida lleva a 1 GOL', () => {
+    for (const page of ['prepartido', 'tendencias', 'favoritos', 'explorar']) expect(pageFor(page, COMMON)).toBe(page);
+    for (const page of [...PRIVATE, 'cuota-real', 'demo', 'propietario', 'dashboard', 'backtesting', 'en-vivo', 'mis-partidos', 'favoritos-vip', 'radar', 'x']) expect(pageFor(page, COMMON), page).toBe('prepartido');
+    expect(mainSource).toContain('demo && isOwnerSession(access.me)');
+  });
+  it('no avisa que existen secciones ocultas', () => {
+    expect(titleFor('explorar')).toBe('BET PRACTICE ANÁLISIS');
+    expect(titleFor('perfil')).toBe('PERFIL · BET PRACTICE ANÁLISIS');
+    expect(appSource).not.toMatch(/Acceso denegado|sección es privada/);
+  });
+  it('la credencial con la sesión administrativa vencida ya no muestra ACCESOS', () => {
+    const expired = account(null, { owner: true });
+    expect(tabs(screen(expired, '#/prepartido'))).toEqual(['1 GOL PRIMER TIEMPO', 'TENDENCIAS DE LOS EQUIPOS', 'FAVORITOS']);
+    for (const page of PRIVATE) expect(pageFor(page, expired)).toBe('prepartido');
+  });
+});
+
+describe('cambio de sesión', () => {
+  it('otra cuenta, o ninguna, empieza de cero; un permiso distinto se actualiza', () => {
+    for (const [a, b] of [[HOTMAIL, COMMON], [COMMON, GMAIL], [HOTMAIL, NOBODY], [COMMON, NOBODY], [HOTMAIL, GMAIL]]) expect(sessionChange(a, b)).toBe('restart');
+    expect(sessionChange(HOTMAIL, { ...HOTMAIL })).toBe('same');
+    expect(sessionChange(HOTMAIL, { ...HOTMAIL, can_manage: false, can_configure: false })).toBe('update');
+    expect(sessionChange(null, COMMON)).toBe('update');
+    expect(sessionChange(NOBODY, HOTMAIL)).toBe('update');
+  });
+  it('una credencial del propietario olvidada no le sirve a una cuenta común', async () => {
+    const api = createAccessApi('https://back.test');
+    server({ authenticated: true, email: COMMON.email, can_manage: false, can_configure: false }, owner);
+    const me = await api.betpracticeMe();
+    expect(me).toEqual(COMMON);
+    expect(isOwnerSession(me)).toBe(false);
+    expect(await api.canManage()).toBe(false);
+    server({ authenticated: false, email: null }, owner);
+    expect(await api.canManage()).toBe(true);
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('red'); }));
+    expect(await api.canManage()).toBe(false);
+  });
+  it('los permisos no se guardan en el navegador ni viajan entre pestañas', () => {
+    for (const source of [gateSource, apiSource, appSource]) expect(source).not.toMatch(/localStorage|sessionStorage|indexedDB/);
+    expect(gateSource).toContain("postMessage('changed')");
+    for (const event of ['focus', 'visibilitychange', 'pageshow', 'message']) expect(gateSource).toContain(`addEventListener('${event}'`);
   });
 });

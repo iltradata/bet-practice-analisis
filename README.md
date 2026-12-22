@@ -118,3 +118,9 @@ La URL del backend se cambia en compilación con `VITE_API_BASE_URL` (por defect
 ## Publicación
 
 El workflow `.github/workflows/pages.yml` instala dependencias, ejecuta pruebas, compila `dist` y lo publica desde `main` en GitHub Pages (`/bet-practice-analisis/`). Uso personal y de aprendizaje; no es SaaS ni servicio comercial.
+
+## Permisos
+
+- Cuentas propietarias: todas las pestañas, incluidas AJUSTES, PERFIL y ACCESOS. Lo decide el servidor según el correo verificado de la sesión; en el navegador no se guarda ningún permiso.
+- Cualquier otra cuenta: solo 1 GOL PRIMER TIEMPO, TENDENCIAS DE LOS EQUIPOS y FAVORITOS y la liga que abre «Ver liga» desde FAVORITOS (`COMMON_PAGES` en `src/studio/StudioApp.tsx`). Es una lista de permitidas: una página nueva queda cerrada hasta agregarla. Cualquier otra dirección lleva a 1 GOL.
+- La sesión se vuelve a comprobar al volver a la pestaña, cada dos minutos y cuando otra pestaña ingresa o sale; si cambió la cuenta, la página empieza de cero.

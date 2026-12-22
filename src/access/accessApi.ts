@@ -5,6 +5,8 @@ export type Platform = 'betpractice' | 'scanner'
 export type AccessStatus = 'none' | 'pending' | 'approved' | 'rejected' | 'suspended' | 'revoked'
 export type Me = { authenticated: boolean; is_admin: boolean; email: string | null; dev_bypass?: boolean; owner?: boolean; /** Puede administrar ACCESOS de BET PRACTICE (lo decide el backend). */ can_manage?: boolean; /** Puede ver AJUSTES y PERFIL (lo decide el backend por el correo de la sesión). */ can_configure?: boolean; platforms: Record<Platform, AccessStatus> }
 type MailSession = { authenticated: boolean; email: string | null; can_manage?: boolean; can_configure?: boolean }
+/** Sesión con alguna función de propietario, siempre según el servidor. Cualquier otra cuenta ve solo las secciones deportivas. */
+export const isOwnerSession = (me: Me): boolean => me.is_admin || me.owner === true || me.can_manage === true || me.can_configure === true
 export type AccessConfig = { email_verification_available: boolean; code_ttl_minutes: number; personal_mode?: boolean; requests_enabled?: boolean }
 export type AdminUser = {
   id: number
@@ -89,22 +91,27 @@ export function createAccessApi(base: string) {
   const json = (method: string, payload: unknown): RequestInit => ({ method, body: JSON.stringify(payload) })
   const BP = '/api/v1/betpractice/access'
   const BP_ADMIN = '/api/v1/admin/betpractice-access'
-  return {
+  const api = {
     /** Sesión del propietario (con la del correo, si también está abierta) o la de un correo autorizado para BET PRACTICE. */
     betpracticeMe: async (): Promise<Me> => {
       const owner = await call<Me>('/api/v1/access/me')
-      const isOwner = owner.authenticated && (owner.is_admin || owner.platforms.betpractice === 'approved')
+      const credential = owner.authenticated && (owner.is_admin || owner.platforms.betpractice === 'approved')
       // Un backend anterior a este flujo responde 404: equivale a no tener sesión. Al propietario nunca lo frena.
       const user = await call<MailSession>(`${BP}/me`).catch((e: unknown): MailSession => {
-        if (isOwner || (e instanceof AccessApiError && e.status === 404)) return { authenticated: false, email: null }
+        if (credential || (e instanceof AccessApiError && e.status === 404)) return { authenticated: false, email: null }
         throw e
       })
       const can_configure = user.can_configure === true // la credencial del propietario no tiene correo: no alcanza
-      if (isOwner) return { ...owner, email: user.email ?? owner.email, can_manage: owner.is_admin || user.can_manage, can_configure }
+      // Con una cuenta común abierta en este navegador manda esa cuenta, aunque haya quedado una credencial del propietario.
+      const common = user.authenticated && user.email != null && user.can_manage !== true && !can_configure
+      if (credential && !common) return { ...owner, email: user.email ?? owner.email, can_manage: owner.is_admin || user.can_manage, can_configure }
       return { authenticated: user.authenticated, is_admin: false, can_manage: user.can_manage, can_configure, email: user.email, platforms: { betpractice: user.authenticated ? 'approved' : 'none', scanner: 'none' } }
     },
     /** Se vuelve a preguntar al abrir AJUSTES o PERFIL; si no se puede verificar, se niega. */
     canConfigure: () => call<MailSession>(`${BP}/me`).then(u => u.can_configure === true, () => false),
+    canManage: async (): Promise<boolean> => {
+      try { const me = await api.betpracticeMe(); return me.is_admin || me.can_manage === true } catch { return false }
+    },
     betpracticeConfig: () => call<{ requests_available: boolean }>(`${BP}/config`),
     requestAccess: (email: string, website: string) => call<{ message: string }>(`${BP}/requests`, json('POST', { email, website })),
     loginWithLink: (token: string) => call<{ email: string }>(`${BP}/login`, json('POST', { token })),
@@ -135,6 +142,7 @@ export function createAccessApi(base: string) {
     exportData: () => call<unknown>('/api/v1/admin/access/export'),
     backup: () => call<{ status: string; file: string }>('/api/v1/admin/access/backup', { method: 'POST' }),
   }
+  return api
 }
 
 export type AccessApi = ReturnType<typeof createAccessApi>

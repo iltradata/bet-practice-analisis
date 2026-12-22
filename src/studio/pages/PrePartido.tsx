@@ -1002,6 +1002,7 @@ export function LeaguePicker({ items, selected, onChange }: { items: SearchItem[
 }
 
 export function MarketSection({ markets, favorites, onChange }: { markets: string[]; favorites: string[]; onChange: (ids: string[]) => void }) {
+  const canConfigure = useContext(CanConfigure);
   const [cat, setCat] = useState<string>('mine');
   const [q, setQ] = useState('');
   const query = q.trim().toLowerCase();
@@ -1039,7 +1040,7 @@ export function MarketSection({ markets, favorites, onChange }: { markets: strin
             </div>
           );
         })}
-        {!pool.length && <p className="bp-note">{cat === 'mine' ? 'El perfil no tiene mercados favoritos (se eligen en Perfil).' : 'Sin resultados.'}</p>}
+        {!pool.length && <p className="bp-note">{cat === 'mine' ? canConfigure ? 'El perfil no tiene mercados favoritos (se eligen en Perfil).' : 'No hay mercados favoritos.' : 'Sin resultados.'}</p>}
       </div>
     </>
   );

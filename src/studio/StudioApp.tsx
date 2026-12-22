@@ -1,7 +1,7 @@
 import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { LogOut } from 'lucide-react';
 import type { AccessContext } from '../access/AccessGate';
-import { createAccessApi } from '../access/accessApi';
+import { createAccessApi, isOwnerSession, type Me } from '../access/accessApi';
 import { StudioProvider, useStudio } from './store';
 import { CanConfigure, Loading, useRoute } from './ui';
 import { realApi } from '../realApi';
@@ -35,39 +35,52 @@ export const NAV = [
 ] as const;
 // Fuera de la navegación pero conservadas (sus datos —apuestas, favoritos, registros— no se borran): siguen abriendo por enlace.
 // «favoritos-vip»: fuera de la navegación; sus datos (marca ♛) se conservan y la ruta sigue abriendo.
-const OTHER_PAGES = ['backtesting', 'favoritos-vip', 'configuracion', 'cuota-real', 'accesos', 'en-vivo', 'mis-partidos', 'explorar', 'dashboard'];
+const OTHER_PAGES = ['backtesting', 'favoritos-vip', 'configuracion', 'cuota-real', 'accesos', 'en-vivo', 'mis-partidos', 'explorar', 'dashboard', 'demo', 'propietario'];
 /** Solo para los correos que autoriza el backend; «cuota-real» edita los mismos perfiles que PERFIL y se abre desde AJUSTES. */
 export const RESTRICTED = ['configuracion', 'perfil', 'cuota-real'];
 export const navFor = (canConfigure: boolean) => NAV.filter(n => canConfigure || !RESTRICTED.includes(n.id));
+/** Lo único que existe para una cuenta que no es propietaria. Es una lista de permitidas: una página nueva queda cerrada hasta agregarla acá.
+ * «explorar» no está en la navegación: la abre «Ver liga» desde FAVORITOS. */
+export const COMMON_PAGES = ['prepartido', 'tendencias', 'favoritos', 'explorar'];
+const canManageOf = (me: Me) => me.is_admin || me.can_manage === true;
 
-/** Vuelve a verificar la sesión en el servidor antes de mostrar nada; sin confirmación, avisa y lleva a la tabla principal. */
-export function Restricted({ allowed, apiBase, children }: { allowed: boolean; apiBase: string; children: ReactNode }) {
-  const { notify } = useStudio();
+/** Página que se muestra para la dirección pedida. Lo que la sesión no puede abrir lleva a la tabla principal, sin explicar por qué. */
+export function pageFor(asked: string, me: Me): string {
+  if (!isOwnerSession(me)) return COMMON_PAGES.includes(asked) ? asked : 'prepartido';
+  if (RESTRICTED.includes(asked) && me.can_configure !== true) return 'prepartido';
+  if (asked === 'accesos' && !canManageOf(me)) return 'prepartido';
+  return NAV.some(n => n.id === asked) || OTHER_PAGES.includes(asked) ? asked : 'prepartido';
+}
+
+/** Una página fuera de la navegación no toma el nombre de otra sección. */
+export const titleFor = (page: string) => [page === 'accesos' ? 'ACCESOS' : NAV.find(n => n.id === page)?.label, 'BET PRACTICE ANÁLISIS'].filter(Boolean).join(' · ');
+
+/** Vuelve a verificar la sesión en el servidor antes de mostrar nada; sin confirmación, lleva a la tabla principal. */
+export function Restricted({ need, apiBase, children }: { need: 'canConfigure' | 'canManage'; apiBase: string; children: ReactNode }) {
   const [verified, setVerified] = useState(false);
   useEffect(() => {
     let alive = true;
-    void (allowed ? createAccessApi(apiBase).canConfigure() : Promise.resolve(false)).then(ok => {
+    void createAccessApi(apiBase)[need]().then(ok => {
       if (!alive) return;
-      if (ok) { setVerified(true); return; }
-      notify('Acceso denegado: esta sección es privada.', 'error');
-      window.location.replace('#/prepartido');
+      if (ok) setVerified(true);
+      else window.location.replace('#/prepartido');
     });
     return () => { alive = false; };
-  }, [allowed, apiBase, notify]);
+  }, [need, apiBase]);
   return verified ? <>{children}</> : <Loading />;
 }
 
-function Shell({ access, apiBase }: { access: AccessContext; apiBase: string }) {
+export function Shell({ access, apiBase }: { access: AccessContext; apiBase: string }) {
   const route = useRoute();
   const { toast, ready } = useStudio();
-  const known = NAV.some(n => n.id === route.page) || OTHER_PAGES.includes(route.page);
-  const page = known ? route.page : 'prepartido';
+  const page = pageFor(route.page, access.me);
   const canConfigure = access.me.can_configure === true;
   const nav = navFor(canConfigure);
-  useEffect(() => { document.title = !canConfigure && RESTRICTED.includes(page) ? 'BET PRACTICE ANÁLISIS' : `${NAV.find(n => n.id === page)?.label ?? 'Ajustes'} · BET PRACTICE ANÁLISIS`; }, [page, canConfigure]);
+  useEffect(() => { if (page !== route.page) window.location.replace(`#/${page}`); }, [page, route.page]);
+  useEffect(() => { document.title = titleFor(page); }, [page]);
 
-  // Usar BET PRACTICE no alcanza para administrar: lo decide el backend. Con la sesión administrativa vencida se pide la credencial.
-  const canManage = access.me.is_admin || access.me.can_manage === true;
+  // Usar BET PRACTICE no alcanza para administrar: lo decide el backend.
+  const canManage = canManageOf(access.me);
   useEffect(() => setCentralWriter(canManage || access.me.owner === true), [canManage, access.me.owner]);
 
   return (
@@ -81,7 +94,7 @@ function Shell({ access, apiBase }: { access: AccessContext; apiBase: string }) 
               {n.label}
             </a>
           ))}
-          {(canManage || access.me.owner) && <a href={canManage ? '#/accesos' : '#/propietario'} className={`bp-pill ${page === 'accesos' ? 'on' : ''}`} aria-current={page === 'accesos' ? 'page' : undefined}>ACCESOS</a>}
+          {canManage && <a href="#/accesos" className={`bp-pill ${page === 'accesos' ? 'on' : ''}`} aria-current={page === 'accesos' ? 'page' : undefined}>ACCESOS</a>}
         </nav>
         <div className="bp-top-right">
           <ApiUsageBadge />
@@ -97,16 +110,16 @@ function Shell({ access, apiBase }: { access: AccessContext; apiBase: string }) 
             {page === 'prepartido' && <PrePartido route={route} />}
             {page === 'dashboard' && <div className="bp-page"><Dashboard /></div>}
             {page === 'explorar' && <div className="bp-page"><Explorer route={route} /></div>}
-            {page === 'cuota-real' && <Restricted allowed={canConfigure} apiBase={apiBase}><div className="bp-page"><RealOdds /></div></Restricted>}
+            {page === 'cuota-real' && <Restricted key={page} need="canConfigure" apiBase={apiBase}><div className="bp-page"><RealOdds /></div></Restricted>}
             {page === 'en-vivo' && <Live />}
             {page === 'backtesting' && <div className="bp-page"><Backtesting /></div>}
             {page === 'favoritos' && <Favorites />}
             {page === 'favoritos-vip' && <Favorites vip />}
             {page === 'tendencias' && <Trends route={route} />}
             {page === 'mis-partidos' && <div className="bp-page"><MyBets /></div>}
-            {page === 'perfil' && <Restricted allowed={canConfigure} apiBase={apiBase}><Profile /></Restricted>}
-            {page === 'configuracion' && <Restricted allowed={canConfigure} apiBase={apiBase}><div className="bp-page"><SettingsPage /></div></Restricted>}
-            {page === 'accesos' && canManage && <div className="bp-page st-admin-wrap"><BetPracticeAdmin apiBase={apiBase} /></div>}
+            {page === 'perfil' && <Restricted key={page} need="canConfigure" apiBase={apiBase}><Profile /></Restricted>}
+            {page === 'configuracion' && <Restricted key={page} need="canConfigure" apiBase={apiBase}><div className="bp-page"><SettingsPage /></div></Restricted>}
+            {page === 'accesos' && <Restricted key={page} need="canManage" apiBase={apiBase}><div className="bp-page st-admin-wrap"><BetPracticeAdmin apiBase={apiBase} /></div></Restricted>}
           </Suspense></PageBoundary>
         )}
       </main>

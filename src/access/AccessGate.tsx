@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
-import { createAccessApi, AccessApiError, formatDate, type AccessApi, type DecisionPreview, type DecisionResult, type Me } from './accessApi'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { createAccessApi, AccessApiError, formatDate, isOwnerSession, type AccessApi, type DecisionPreview, type DecisionResult, type Me } from './accessApi'
 
 // Ingreso de BET PRACTICE: solicitud por correo, aprobación del propietario y enlace personal de un solo uso.
 // Toda la autorización vive en el backend; aquí no se guarda ningún enlace, sesión ni credencial.
@@ -17,6 +17,25 @@ export function parseGateRoute(hash: string): GateRoute {
 }
 
 const HOME = '#/prepartido'
+const RECHECK_MS = 120_000
+
+/** Qué hacer cuando el servidor vuelve a informar la sesión: otra cuenta (o ninguna) obliga a empezar de cero, sin nada de la anterior. */
+export function sessionChange(before: Me | null, now: Me): 'same' | 'update' | 'restart' {
+  if (!before) return 'update'
+  if (before.authenticated && (!now.authenticated || before.email !== now.email)) return 'restart'
+  return JSON.stringify(before) === JSON.stringify(now) ? 'same' : 'update'
+}
+
+/** Avisa a las otras pestañas que cambió la sesión. No lleva datos: cada una le pregunta al servidor. */
+function sessionChannel(): BroadcastChannel | null {
+  return typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('bp-session')
+}
+function announce(): void {
+  const channel = sessionChannel()
+  channel?.postMessage('changed')
+  channel?.close()
+}
+
 const COOKIE_BLOCKED = 'Tu navegador bloqueó la cookie de sesión, por eso no se pudo abrir el ingreso. Actualizá el navegador '
   + '(en iPhone, iOS) o permití las cookies entre sitios, y después pedí otro enlace.'
 
@@ -31,16 +50,48 @@ export function AccessGate({ apiBase, children }: { apiBase: string; children: (
   const [loadError, setLoadError] = useState('')
   const [route, setRoute] = useState(() => parseGateRoute(window.location.hash))
 
+  const current = useRef<Me | null>(null)
+  const apply = useCallback((now: Me) => {
+    const change = sessionChange(current.current, now)
+    if (change === 'same') return
+    current.current = now
+    if (change === 'restart') {
+      setMe(now.authenticated ? null : now) // primero desaparece lo de la cuenta anterior; después se recarga todo
+      if (!('token' in parseGateRoute(window.location.hash))) window.location.replace('#/') // un enlace del correo abierto se conserva
+      window.location.reload()
+    } else setMe(now)
+  }, [])
+
   const refresh = useCallback(async () => {
     try {
       setLoadError('')
-      setMe(await api.betpracticeMe())
+      apply(await api.betpracticeMe())
     } catch (error) {
       setLoadError(describe(error))
     }
-  }, [api])
+  }, [api, apply])
 
   useEffect(() => { void refresh() }, [refresh])
+  // La sesión puede vencer o cambiar en otra pestaña: se vuelve a preguntar al volver, al recibir el aviso y cada dos minutos.
+  useEffect(() => {
+    let last = Date.now()
+    const recheck = () => { last = Date.now(); void api.betpracticeMe().then(apply, () => undefined) } // sin conexión no se decide nada
+    const back = () => { if (!document.hidden && Date.now() - last > 3000) recheck() }
+    const restored = (event: PageTransitionEvent) => { if (event.persisted) recheck() }
+    const timer = window.setInterval(() => { if (!document.hidden) recheck() }, RECHECK_MS)
+    const channel = sessionChannel()
+    channel?.addEventListener('message', recheck)
+    window.addEventListener('focus', back)
+    window.addEventListener('pageshow', restored)
+    document.addEventListener('visibilitychange', back)
+    return () => {
+      window.clearInterval(timer)
+      channel?.close()
+      window.removeEventListener('focus', back)
+      window.removeEventListener('pageshow', restored)
+      document.removeEventListener('visibilitychange', back)
+    }
+  }, [api, apply])
   useEffect(() => {
     const on = () => setRoute(parseGateRoute(window.location.hash))
     window.addEventListener('hashchange', on)
@@ -48,22 +99,22 @@ export function AccessGate({ apiBase, children }: { apiBase: string; children: (
   }, [])
 
   const logout = useCallback(async () => {
-    try {
-      // Pueden estar abiertas a la vez la sesión del propietario y la de su correo: se cierran las dos.
-      if (me?.is_admin || me?.owner) await api.adminLogout()
-      await api.betpracticeLogout()
-      await api.logout()
-    } finally {
-      await refresh()
-    }
-  }, [api, me, refresh])
+    // Pueden estar abiertas a la vez la sesión del propietario y la de un correo: se cierran todas, aunque una falle.
+    await Promise.allSettled([api.adminLogout(), api.betpracticeLogout(), api.logout()])
+    announce()
+    await refresh()
+  }, [api, refresh])
 
   /** Después de ingresar: comprueba que el navegador haya conservado la sesión antes de abrir la aplicación. */
   const enter = useCallback(async (target: string) => {
-    const current = await api.betpracticeMe()
-    if (!current.authenticated) throw new AccessApiError(COOKIE_BLOCKED, 0, 'cookie_blocked')
-    setMe(current)
+    const now = await api.betpracticeMe()
+    if (!now.authenticated) throw new AccessApiError(COOKIE_BLOCKED, 0, 'cookie_blocked')
+    const restart = sessionChange(current.current, now) === 'restart'
+    current.current = now
+    setMe(restart ? null : now)
     window.location.replace(target)
+    announce()
+    if (restart) window.location.reload()
   }, [api])
 
   // La decisión del propietario depende solo de su enlace, no de quién tenga la sesión abierta en ese navegador.
@@ -78,7 +129,8 @@ export function AccessGate({ apiBase, children }: { apiBase: string; children: (
       </Screen>
     )
   }
-  if (route.page === 'propietario' && !me.is_admin) return <OwnerScreen api={api} onEnter={() => enter('#/accesos')} />
+  // Con una cuenta común abierta no se ofrece: para recuperar el acceso del propietario primero hay que cerrar esa sesión.
+  if (route.page === 'propietario' && !me.is_admin && (!me.authenticated || isOwnerSession(me))) return <OwnerScreen api={api} onEnter={() => enter('#/accesos')} />
   // El enlace del correo también sirve con la sesión del propietario abierta (esa sesión no tiene correo).
   if (route.page === 'ingresar' && !me.email) return <LoginLinkScreen key={route.token} api={api} token={route.token} onEnter={() => enter(HOME)} />
   if (me.authenticated) return <>{children({ me, logout, refresh })}</>
