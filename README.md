@@ -99,6 +99,10 @@ $env:ACCESS_DEV_BYPASS='1'; $env:ACCESS_DB_PATH="$env:TEMP\access_dev.sqlite3"; 
 $env:VITE_API_BASE_URL='http://localhost:8001'; npx vite --port 5174
 ```
 
+## RANKING HT
+
+Pestaña `#/ranking`: puntúa de 0 a 7 los partidos según tendencia de gol en el primer tiempo, con rendimiento y comprobación sobre partidos pasados. Solo lee datos guardados en el servidor; no consulta proveedores. Código en `src/ranking/`; reglas, datos y límites en `docs/ranking-ht/METODO.md`.
+
 ## Datos y seguridad
 
 GitHub Pages entrega solo recursos estáticos; la app no incluye claves. Configuración, perfiles, presets, sistemas, favoritos, Mis partidos y caché viven en IndexedDB. **Configuración → Respaldo** descarga/restaura `bet-practice-studio-backup-v1` (también acepta el formato anterior `bet-practice-local-backup-v1`); el archivo se valida por completo antes de escribir y uno corrupto se rechaza sin tocar los datos.

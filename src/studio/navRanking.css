@@ -1,0 +1,35 @@
+/* Barra superior con RANKING HT: solo ajusta espacios y tamaños para que entren las siete pestañas sin desbordar la página.
+   La marca va siempre en un renglón. Entre 680 y 860 px la barra debe medir 95 px: los títulos fijos de las tablas se apoyan en esa altura. */
+.studio .bp-brand{white-space:nowrap}
+@media (min-width:1101px) and (max-width:1300px){
+  .studio .bp-top{gap:12px}.studio .bp-nav{gap:0}
+  .studio .bp-nav a,.studio .bp-nav a.on,.studio .bp-nav a.on:hover{padding:0 6px;font-size:11px;letter-spacing:.01em}
+}
+@media (min-width:1041px) and (max-width:1100px){
+  .studio .bp-top{gap:10px}
+  .studio .bp-nav a,.studio .bp-nav a.on,.studio .bp-nav a.on:hover{padding:0 5px;letter-spacing:0}
+}
+@media (min-width:861px) and (max-width:1040px){
+  .studio .bp-top{gap:10px}
+  .studio .bp-brand{font-size:12px;letter-spacing:.03em}
+  .studio .bp-nav a,.studio .bp-nav a.on,.studio .bp-nav a.on:hover{padding:0 4px;font-size:10px;letter-spacing:0}
+}
+/* Donde la marca completa no entra en una fila, se muestra «BET PRACTICE». */
+@media (min-width:861px) and (max-width:940px){
+  .studio .bp-brand .b2{display:none}
+  .studio .bp-nav a,.studio .bp-nav a.on,.studio .bp-nav a.on:hover{padding:0 3px}
+}
+@media (min-width:640px) and (max-width:860px){
+  .studio .bp-nav{flex-wrap:nowrap;gap:0}
+  .studio .bp-nav a,.studio .bp-nav a.on,.studio .bp-nav a.on:hover{padding:0 5px;font-size:10.5px;letter-spacing:0;white-space:nowrap}
+}
+@media (min-width:640px) and (max-width:679px){.studio .bp-nav a,.studio .bp-nav a.on,.studio .bp-nav a.on:hover{padding:0 4px;font-size:10px}}
+/* Teléfonos: dos filas de pestañas como máximo. */
+@media (max-width:639px){
+  .studio .bp-nav{gap:0}
+  .studio .bp-nav a,.studio .bp-nav a.on,.studio .bp-nav a.on:hover{padding:0 5px;font-size:10.5px;letter-spacing:0}
+}
+@media (max-width:420px){.studio .bp-brand{font-size:12px;letter-spacing:.02em}}
+@media (max-width:389px){.studio .bp-brand{font-size:11.5px;letter-spacing:0}.studio .bp-nav a,.studio .bp-nav a.on,.studio .bp-nav a.on:hover{padding:0 3px;font-size:10px}}
+@media (max-width:413px){.studio .bp-nav a,.studio .bp-nav a.on,.studio .bp-nav a.on:hover{padding:0 3px;font-size:10px}}
+@media (max-width:374px){.studio .bp-nav a,.studio .bp-nav a.on,.studio .bp-nav a.on:hover{padding:0 2px;font-size:9.5px}}

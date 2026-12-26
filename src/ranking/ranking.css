@@ -1,0 +1,190 @@
+/* RANKING HT: estilos propios del módulo. Toda regla empieza con .rk, así que no puede alcanzar a otra pestaña. */
+.rk{max-width:1440px;margin:0 auto;padding:20px 20px 48px;font-size:13px;line-height:1.45;font-variant-numeric:tabular-nums;color-scheme:dark}
+.rk *{box-sizing:border-box}
+.rk :is(h1,h2,h3,h4,h5,p,dl,dd,ul){margin:0;padding:0}
+.rk ul{list-style:none}
+.rk i{font-style:normal}
+.rk small{font-size:11.5px;color:var(--muted);font-weight:400}
+.rk .good{color:var(--good)}
+.rk .bad{color:var(--bad)}
+.rk .rk-dim{font-size:12px;color:var(--muted)}
+.rk :is(a,button,select,input,summary):focus-visible{outline:2px solid var(--o);outline-offset:2px}
+
+.rk .rk-head h1{font-size:22px;font-weight:700;line-height:1.2;color:#fff}
+.rk .rk-head p{margin-top:4px;color:var(--muted)}
+.rk .rk-views{display:flex;gap:4px;margin:16px 0;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+.rk .rk-views a{flex:none;padding:10px 14px;font-weight:600;color:var(--muted);text-decoration:none}
+.rk .rk-views a:hover{color:var(--text)}
+.rk .rk-views a:focus-visible{outline-offset:-2px}
+.rk .rk-views .on{color:#fff;box-shadow:inset 0 -2px 0 var(--o)}
+.rk .rk-lead{max-width:100ch;margin-bottom:14px;color:#c4c4c9}
+
+.rk .rk-btn{min-height:34px;padding:0 14px;border:1px solid var(--line2);border-radius:7px;background:var(--panel2);color:var(--text);font-size:12.5px;cursor:pointer}
+.rk .rk-btn:hover{border-color:var(--o);color:#fff}
+.rk .rk-btn.ok{border-color:var(--good);color:var(--good)}
+.rk .rk-btn.no{border-color:var(--bad);color:var(--bad)}
+.rk .rk-link{padding:0;border:0;background:none;color:var(--text);font:inherit;font-weight:600;text-decoration:underline;text-decoration-color:var(--o);text-underline-offset:3px;cursor:pointer}
+.rk .rk-link:hover{color:#fff}
+
+.rk .rk-dates{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}
+.rk .rk-dates>button{height:34px;padding:0 14px;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--text);font-size:12.5px;font-weight:600;cursor:pointer}
+.rk .rk-dates>button:hover{border-color:var(--line2);color:#fff}
+.rk .rk-dates>.on{border-color:var(--o);color:#fff}
+.rk .rk-pickday{display:inline-flex;height:34px;border:1px solid var(--line);border-radius:7px;background:var(--panel);overflow:hidden}
+.rk .rk-pickday>*{height:100%;border:0;border-radius:0;background:none;color:var(--text)}
+.rk .rk-pickday button{width:34px;font-size:9px;color:var(--muted);cursor:pointer}
+.rk .rk-pickday input{width:136px;padding:0 8px;border-inline:1px solid var(--line);color-scheme:dark;font-size:12.5px}
+
+.rk .rk-panel{min-width:0;padding:16px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.rk .rk-panel+.rk-panel,.rk .rk-two{margin-top:14px}
+.rk .rk-panel :is(h2,h3){margin-bottom:10px;font-size:14px;font-weight:700;color:#fff}
+.rk .rk-panel h2::first-letter{text-transform:uppercase}
+.rk .rk-panel p+h3{margin-top:16px}
+.rk .rk-panel h2 small{margin-left:6px}
+.rk .rk-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-bottom:14px}
+.rk .rk-two>.rk-panel{margin:0}
+.rk .rk-dash{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:14px}
+.rk .rk-dash>.rk-panel{margin:0}
+.rk .rk-status dl{display:flex;flex-wrap:wrap;gap:10px 22px;margin-bottom:12px}
+.rk .rk-status dt{font-size:11.5px;color:var(--muted)}
+.rk .rk-status dd{font-size:20px;font-weight:700;color:#fff}
+.rk .rk-status p+p{margin-top:6px}
+.rk .rk-totals{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:16px 28px}
+.rk .rk-totals h3{margin-bottom:2px;font-size:12px;font-weight:600;color:var(--muted)}
+.rk .rk-totals p{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px}
+.rk .rk-totals p b{font-size:24px;color:#fff}
+.rk .rk-totals+.rk-dim{margin-top:12px}
+.rk .rk-bar{display:block;height:6px;margin:6px 0 4px;border-radius:3px;background:#242427;overflow:hidden}
+.rk .rk-bar i{display:block;height:100%;background:var(--o)}
+.rk .rk-bar.n i{background:#8f8f96}
+
+.rk .rk-filters{margin-bottom:14px}
+.rk .rk-filterhead{display:flex;flex-wrap:wrap;gap:8px}
+.rk .rk-filterhead input{flex:1 1 220px;min-width:0;height:34px;padding:0 12px;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--text);font-size:12.5px}
+.rk .rk-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:10px;margin-top:10px}
+.rk .rk-grid.few{grid-template-columns:repeat(auto-fill,minmax(168px,280px));margin-top:0}
+.rk .rk-grid label{display:grid;gap:4px;min-width:0}
+.rk .rk-grid label span{font-size:11.5px;color:var(--muted)}
+.rk .rk-grid select{width:100%;min-width:0;height:34px;padding:0 10px;border:1px solid var(--line);border-radius:7px;background-color:var(--panel);color:var(--text);font-size:12.5px}
+.rk .rk-grid .rk-check{grid-template-columns:16px minmax(0,1fr);gap:8px;align-items:center;align-self:end;min-height:34px;cursor:pointer}
+.rk .rk-grid .rk-check input{width:16px;height:16px;margin:0;accent-color:var(--o)}
+.rk .rk-grid .rk-check span{font-size:12.5px;color:var(--text)}
+.rk .rk-count{display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;margin-bottom:12px;color:#c4c4c9}
+.rk .rk-count a{color:var(--text);text-decoration-color:var(--o);text-underline-offset:3px}
+.rk .rk-legend{display:flex;align-items:center;gap:6px;margin-left:auto;font-size:12px;color:var(--muted)}
+.rk .rk-legend i{width:9px;height:9px;border-radius:50%}
+.rk .rk-legend i+i,.rk .rk-legend i:not(:first-child){margin-left:8px}
+.rk .rk-warn{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin-bottom:14px;padding:10px 14px;border:1px solid #5a3413;border-radius:8px;background:#160d05;color:#ecd6c3}
+.rk .rk-empty{display:grid;gap:8px;justify-items:center;padding:40px 20px;border:1px solid var(--line);border-radius:10px;text-align:center;color:var(--muted)}
+.rk .rk-empty b{font-size:14px;color:var(--text)}
+.rk .rk-more{display:block;margin:16px auto}
+
+.rk :is(.yes){background:var(--g)}
+.rk :is(.no){background:var(--r)}
+.rk :is(.na){background:#5b5b62}
+.rk .rk-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start;grid-auto-flow:dense}
+.rk .rk-card{min-width:0;padding:14px 16px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.rk .rk-card.pick{border-color:#6b3a14}
+/* Una tarjeta con sus estadísticas abiertas usa todo el ancho; la siguiente ocupa el lugar que deja. */
+.rk .rk-card:has(.rk-detail){grid-column:1/-1}
+.rk .rk-card>header{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:14px;align-items:center}
+.rk .rk-card>header p{display:flex;align-items:center;gap:7px;min-width:0;color:#c4c4c9}
+.rk .rk-card>header p span{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.rk .rk-card>header time{font-weight:600}
+.rk .rk-card>header strong{font-size:22px;line-height:1;color:var(--muted)}
+.rk .rk-card>header strong.on{color:#fff}
+.rk .rk-tags{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin-top:10px;font-size:12px;color:#c4c4c9}
+.rk .rk-pick{padding:2px 8px;border-radius:4px;background:var(--o);color:#180900;font-size:11px;letter-spacing:.03em}
+.rk .rk-score{margin-top:10px;padding:8px 10px;border-radius:7px;background:var(--panel2)}
+.rk .rk-score b{margin-right:4px;color:#fff}
+.rk .rk-teams{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:14px}
+.rk .rk-teams>section{min-width:0}
+.rk .rk-teams h4{display:flex;align-items:center;gap:7px;font-size:14px;font-weight:700;color:#fff}
+.rk .rk-teams h4 span{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.rk .rk-run{margin-top:6px;font-size:18px;font-weight:700;background:none}
+.rk .rk-run.yes{color:var(--good)}
+.rk .rk-run.no{color:var(--bad)}
+.rk .rk-run.na{color:var(--muted)}
+.rk .rk-meter{display:flex;gap:3px;margin:6px 0 8px}
+.rk .rk-meter i{flex:1 1 0;max-width:26px;height:6px;border-radius:2px}
+.rk .rk-meter i:not([class]){background:#29292d}
+.rk .rk-records{display:grid;gap:2px;font-size:12px;color:#c4c4c9}
+.rk .rk-records b{color:#fff}
+.rk .rk-records i{margin-left:7px;padding:1px 6px;border:1px solid var(--line2);border-radius:4px;font-size:10.5px;font-weight:600;color:var(--text);white-space:nowrap}
+.rk .rk-records i.new{border-color:var(--good);color:var(--good)}
+.rk .rk-last{display:flex;align-items:center;gap:8px;margin:6px 0 2px;font-size:12px;color:var(--muted)}
+.rk .rk-marks{display:inline-flex;flex-wrap:wrap;gap:4px}
+.rk .rk-marks i{width:11px;height:11px;border-radius:50%}
+.rk .rk-marks.sq i{border-radius:2px}
+.rk .rk-after{display:grid;gap:6px;margin:8px 0;padding-top:8px;border-top:1px solid var(--line);font-size:12px;color:#c4c4c9}
+.rk .rk-after b{color:#fff}
+.rk .rk-nums{display:grid;grid-template-columns:1.3fr .7fr 1.2fr;gap:10px 18px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.rk .rk-nums dt{font-size:11.5px;color:var(--muted)}
+.rk .rk-nums dd b{font-size:16px;color:#fff}
+.rk .rk-nums dd b.good{color:var(--good)}
+.rk .rk-nums dd b.rk-dim{color:var(--muted)}
+.rk .rk-card>footer{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+
+.rk .rk-detail{margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
+.rk .rk-detail section{margin-top:18px}
+.rk .rk-detail h5{margin-bottom:6px;font-size:13px;color:#fff}
+.rk .rk-tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.rk .rk-tabs button{min-height:30px;padding:0 12px;border:1px solid var(--line);border-radius:6px;background:none;color:var(--muted);font-size:12px;font-weight:600;cursor:pointer}
+.rk .rk-tabs button:hover{color:var(--text)}
+.rk .rk-tabs .on{border-color:var(--o);color:#fff}
+.rk .rk-tabs :disabled{opacity:.7;cursor:not-allowed}
+.rk .rk-reach li{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;padding:6px 0;border-top:1px solid var(--line);font-size:12px;color:#c4c4c9}
+.rk .rk-reach li:first-child{border-top:0}
+.rk .rk-reach li>span:first-child{min-width:130px}
+.rk .rk-reach b{color:#fff}
+.rk details{margin-top:8px}
+.rk summary{font-size:12px;color:var(--text);cursor:pointer}
+.rk .rk-scroll{overflow:auto;max-height:480px}
+.rk table{width:100%;border-collapse:collapse;font-size:12.5px}
+.rk :is(th,td){padding:7px 10px;border:0;border-top:1px solid var(--line);background:none;text-align:right;font-weight:400;color:#c4c4c9}
+.rk td.good{color:var(--good)}
+.rk td.bad{color:var(--bad)}
+.rk thead th{border-top:0;font-size:11.5px;color:var(--muted)}
+.rk tr>:first-child{padding-left:0;text-align:left}
+.rk tr>:last-child{padding-right:0}
+.rk tbody th{font-weight:600;color:var(--text)}
+.rk :is(th,td) small{white-space:nowrap}
+.rk th small{display:block}
+.rk td b{color:#fff}
+.rk .rk-recent tr>:nth-child(2){text-align:left}
+.rk .rk-audit tr>:not(:last-child){text-align:left}
+.rk .rk-audit td small{display:block}
+.rk .rk-stats thead th{color:var(--text)}
+.rk table+.rk-dim,.rk .rk-scroll+.rk-dim{margin-top:10px}
+.rk .rk-scroll+.rk-btn{margin-top:10px}
+.rk .rk-rules li{display:grid;grid-template-columns:34px minmax(0,1fr);gap:8px;padding:9px 0;border-top:1px solid var(--line)}
+.rk .rk-rules li:first-child{border-top:0;padding-top:0}
+.rk .rk-rules b{font-size:16px;color:var(--o)}
+.rk .rk-facts li{padding:6px 0;border-top:1px solid var(--line)}
+.rk .rk-facts li:first-child{border-top:0}
+.rk .rk-facts b{color:#fff}
+
+@media (max-width:1180px){
+  .rk .rk-dash{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .rk .rk-dash>:first-child{grid-column:1/-1}
+}
+@media (max-width:1040px){.rk .rk-cards{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:760px){
+  .rk{padding:14px 12px 40px}
+  .rk .rk-dash,.rk .rk-two{grid-template-columns:minmax(0,1fr)}
+  .rk .rk-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .rk .rk-legend{margin-left:0}
+}
+@media (max-width:520px){
+  .rk .rk-card{padding:12px}
+  .rk .rk-teams{gap:12px}
+  .rk .rk-teams h4{flex-wrap:wrap;gap:2px 6px}
+  .rk .rk-teams h4 span{flex:1 1 60%}
+  .rk .rk-teams h4 small{flex-basis:100%}
+  .rk .rk-run{font-size:15px}
+  .rk .rk-records i{display:inline-block;margin-left:0}
+  .rk .rk-nums{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .rk :is(th,td){padding:7px 6px}
+  .rk td small{display:block}
+  .rk .rk-card>footer .rk-btn{flex:1 1 auto}
+}

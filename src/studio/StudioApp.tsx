@@ -12,6 +12,7 @@ import './studio.css';
 import './bp.css';
 import './rediseno.css';
 import './avisos.css';
+import './navRanking.css';
 
 const Dashboard = lazy(() => import('./pages/Dashboard').then(m => ({ default: m.Dashboard })));
 const Explorer = lazy(() => import('./pages/Explorer').then(m => ({ default: m.Explorer })));
@@ -22,12 +23,14 @@ const Favorites = lazy(() => import('./pages/Favorites').then(m => ({ default: m
 const MyBets = lazy(() => import('./pages/MyBets').then(m => ({ default: m.MyBets })));
 const Profile = lazy(() => import('./pages/Profile').then(m => ({ default: m.Profile })));
 const Trends = lazy(() => import('../tendencias/Tendencias').then(m => ({ default: m.Tendencias })));
+const Ranking = lazy(() => import('../ranking/Ranking').then(m => ({ default: m.Ranking })));
 const SettingsPage = lazy(() => import('./pages/Settings').then(m => ({ default: m.SettingsPage })));
 const BetPracticeAdmin = lazy(() => import('../access/BetPracticeAdmin').then(m => ({ default: m.BetPracticeAdmin })));
 
 /** Pestañas principales: plataforma especializada en Más de 0,5 goles al primer tiempo. */
 export const NAV = [
   { id: 'prepartido', label: '1 GOL PRIMER TIEMPO', icon: '' },
+  { id: 'ranking', label: 'RANKING HT', icon: '' },
   { id: 'tendencias', label: 'TENDENCIAS DE LOS EQUIPOS', icon: '' },
   { id: 'favoritos', label: 'FAVORITOS', icon: '' },
   { id: 'configuracion', label: 'AJUSTES', icon: '' },
@@ -41,7 +44,7 @@ export const RESTRICTED = ['configuracion', 'perfil', 'cuota-real'];
 export const navFor = (canConfigure: boolean) => NAV.filter(n => canConfigure || !RESTRICTED.includes(n.id));
 /** Lo único que existe para una cuenta que no es propietaria. Es una lista de permitidas: una página nueva queda cerrada hasta agregarla acá.
  * «explorar» no está en la navegación: la abre «Ver liga» desde FAVORITOS. */
-export const COMMON_PAGES = ['prepartido', 'tendencias', 'favoritos', 'explorar'];
+export const COMMON_PAGES = ['prepartido', 'ranking', 'tendencias', 'favoritos', 'explorar'];
 const canManageOf = (me: Me) => me.is_admin || me.can_manage === true;
 
 /** Página que se muestra para la dirección pedida. Lo que la sesión no puede abrir lleva a la tabla principal, sin explicar por qué. */
@@ -115,6 +118,7 @@ export function Shell({ access, apiBase }: { access: AccessContext; apiBase: str
             {page === 'backtesting' && <div className="bp-page"><Backtesting /></div>}
             {page === 'favoritos' && <Favorites />}
             {page === 'favoritos-vip' && <Favorites vip />}
+            {page === 'ranking' && <Ranking route={route} />}
             {page === 'tendencias' && <Trends route={route} />}
             {page === 'mis-partidos' && <div className="bp-page"><MyBets /></div>}
             {page === 'perfil' && <Restricted key={page} need="canConfigure" apiBase={apiBase}><Profile /></Restricted>}
