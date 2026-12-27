@@ -103,6 +103,10 @@ $env:VITE_API_BASE_URL='http://localhost:8001'; npx vite --port 5174
 
 Las cuentas con historial en el servidor ven **Activos** (hasta la liquidación) e **Historial**, solo con lo registrado desde el último reinicio. El resto de las cuentas conserva Próximos / Historial. En Apuestas automáticas, el bank (USD 10.000), las operaciones, las métricas y el gráfico empiezan en ese momento.
 
+## RADAR DE CUOTAS (beta)
+
+Pestaña solo para las cuentas propietarias (`RESTRICTED` en `src/studio/StudioApp.tsx`); el servidor responde 403 al resto. Módulo en `src/radar/`, con estilos `.rq-…`. Nunca habla con un proveedor: muestra lo que calculó el servidor, y cada botón dice cuántas solicitudes gasta. Las señales de mercados de partido y las de jugadores van separadas. Una «Candidata experimental» no es una apuesta recomendada.
+
 ## RANKING HT
 
 Todas las tarjetas de la fecha están en la página, sin «Ver más». Ctrl + F abre el mismo buscador de 1 GOL PRIMER TIEMPO.

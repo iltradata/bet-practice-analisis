@@ -1,0 +1,15 @@
+/* Barra superior de las cuentas propietarias, con RADAR DE CUOTAS y ACCESOS: solo ajusta espacios. Para las demás cuentas la barra no cambia. */
+@media (min-width:1101px) and (max-width:1500px){
+  .studio .bp-top:has(a[href="#/radar"]){gap:8px}
+  .studio .bp-nav:has(a[href="#/radar"]){gap:0}
+  .studio .bp-nav:has(a[href="#/radar"]) a.bp-pill{padding:0 5px;font-size:10.5px;letter-spacing:0;white-space:nowrap}
+}
+@media (min-width:861px) and (max-width:1100px){
+  .studio .bp-top:has(a[href="#/radar"]){gap:6px}
+  .studio .bp-top:has(a[href="#/radar"]) .bp-brand .b2{display:none}
+  .studio .bp-nav:has(a[href="#/radar"]){gap:0}
+  .studio .bp-nav:has(a[href="#/radar"]) a.bp-pill{padding:0 3px;font-size:9.5px;letter-spacing:0;white-space:nowrap}
+}
+@media (min-width:640px) and (max-width:860px){
+  .studio .bp-nav:has(a[href="#/radar"]) a.bp-pill{padding:0 3px;font-size:9px;letter-spacing:0}
+}

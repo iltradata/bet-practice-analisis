@@ -56,7 +56,7 @@ const HOTMAIL = account('duenio_0925@hotmail.com', { can_manage: true, can_confi
 const GMAIL = account('duenio0925@gmail.com', { can_manage: true, can_configure: true });
 const COMMON = account('comun@example.com');
 const NOBODY = account(null, { authenticated: false });
-const PRIVATE = ['configuracion', 'perfil', 'accesos'];
+const PRIVATE = ['radar', 'configuracion', 'perfil', 'accesos'];
 const screen = (me: Me, hash: string) => {
   vi.stubGlobal('window', { location: { hash } });
   return renderToStaticMarkup(<StudioProvider><Shell access={{ me, logout: async () => {}, refresh: async () => {} }} apiBase="https://back.test" /></StudioProvider>);
@@ -65,19 +65,19 @@ const tabs = (html: string) => [...html.matchAll(/class="bp-pill[^"]*"[^>]*>([^<
 
 describe('qué ve cada cuenta', () => {
   it.each([['Hotmail', HOTMAIL], ['Gmail', GMAIL]])('propietario %s: todas las pestañas y páginas', (_, me) => {
-    expect(tabs(screen(me, '#/prepartido'))).toEqual(['1 GOL PRIMER TIEMPO', 'RANKING HT', 'TENDENCIAS DE LOS EQUIPOS', 'FAVORITOS', 'AJUSTES', 'PERFIL', 'ACCESOS']);
+    expect(tabs(screen(me, '#/prepartido'))).toEqual(['1 GOL PRIMER TIEMPO', 'RANKING HT', 'TENDENCIAS DE LOS EQUIPOS', 'RADAR DE CUOTAS', 'FAVORITOS', 'AJUSTES', 'PERFIL', 'ACCESOS']);
     for (const page of ['prepartido', 'ranking', 'tendencias', 'favoritos', ...PRIVATE, 'cuota-real', 'explorar', 'backtesting']) expect(pageFor(page, me)).toBe(page);
   });
   it('cuenta común: solo las cuatro deportivas, en cualquier dirección y sin rastro del resto', () => {
-    for (const hash of ['', '#/tendencias', '#/favoritos', '#/configuracion', '#/perfil', '#/accesos', '#/propietario', '#/demo']) {
+    for (const hash of ['', '#/tendencias', '#/favoritos', '#/configuracion', '#/perfil', '#/accesos', '#/radar', '#/radar/partido', '#/propietario', '#/demo']) {
       const html = screen(COMMON, hash);
       expect(tabs(html)).toEqual(['1 GOL PRIMER TIEMPO', 'RANKING HT', 'TENDENCIAS DE LOS EQUIPOS', 'FAVORITOS']);
-      expect(html).not.toMatch(/ajustes|perfil|accesos|configuracion|propietario|administra/i);
+      expect(html).not.toMatch(/ajustes|perfil|accesos|configuracion|propietario|administra|radar/i);
     }
   });
   it('cuenta común: una dirección privada, conservada o desconocida lleva a 1 GOL', () => {
     for (const page of ['prepartido', 'ranking', 'tendencias', 'favoritos', 'explorar']) expect(pageFor(page, COMMON)).toBe(page);
-    for (const page of [...PRIVATE, 'cuota-real', 'demo', 'propietario', 'dashboard', 'backtesting', 'en-vivo', 'mis-partidos', 'favoritos-vip', 'radar', 'x']) expect(pageFor(page, COMMON), page).toBe('prepartido');
+    for (const page of [...PRIVATE, 'cuota-real', 'demo', 'propietario', 'dashboard', 'backtesting', 'en-vivo', 'mis-partidos', 'favoritos-vip', 'x']) expect(pageFor(page, COMMON), page).toBe('prepartido');
     expect(mainSource).toContain('demo && isOwnerSession(access.me)');
   });
   it('no avisa que existen secciones ocultas', () => {
