@@ -31,7 +31,7 @@ export function nextAligned(shown: readonly StudioFixture[], done: FavAligned): 
   const date = dayOf(first);
   return { date, items: shown.filter(f => !done.has(f.id) && dayOf(f) === date) };
 }
-const isOpen = (f: StudioFixture) => statusKind(f.status.short) !== 'finished';
+const isOpen = (f: StudioFixture) => !f.archived && statusKind(f.status.short) !== 'finished';
 
 /** Cuota registrada al seleccionar (también la de los favoritos anteriores a la captura completa). */
 export function savedQuote(f: StudioFixture): { house: House; odd: number } | null {
@@ -179,7 +179,7 @@ export function FavTable({ items, version, result, back = null, onReturned, onLe
                   {result?.(f)}
                 </div>
                 <MatchRow aligned={names ?? undefined} alignedHref={evaluationHash(dayOf(f), f.id)} onAligned={() => leaveTo(f.id)} r={r} cols={TABLE_COLS} markets={[DEFAULT_MARKET]} stats={TABLE_STATS} streaks={TABLE_STREAKS} htMin={null} universe={first?.preset?.streakUniverse ?? 'profile'}
-                  fav favTitle="Quitar de Favoritos" onFav={() => toggleFavFixture(f)} best={() => quote} scanner={analysisOf(f).data} scannerSavedAt={analysisOf(f).savedAt}
+                  fav favTitle={f.archived ? 'Archivado en el historial' : 'Quitar de Favoritos'} onFav={() => { if (!f.archived) toggleFavFixture(f); }} best={() => quote} scanner={analysisOf(f).data} scannerSavedAt={analysisOf(f).savedAt}
                   onScanner={() => dispatchPanel({ type: 'open', fixtureId: f.id })} inScope={!!r.saved || !historyKeys([f], mode, kindOf).some(k => hist.status.get(`${k.leagueId}:${k.season}`) === 'missing')} pending={hist.pending > 0}
                   onMatches={() => setModal({ kind: 'matches', f })} onSample={() => setModal({ kind: 'sample', f })} onComp={() => setModal({ kind: 'comp', f })}
                   onOpen={() => go(`tendencias?date=${dateKey(new Date(f.date))}&fixture=${f.id}`)}

@@ -77,7 +77,6 @@
 .rk .rk-warn{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin-bottom:14px;padding:10px 14px;border:1px solid #5a3413;border-radius:8px;background:#160d05;color:#ecd6c3}
 .rk .rk-empty{display:grid;gap:8px;justify-items:center;padding:40px 20px;border:1px solid var(--line);border-radius:10px;text-align:center;color:var(--muted)}
 .rk .rk-empty b{font-size:14px;color:var(--text)}
-.rk .rk-more{display:block;margin:16px auto}
 
 .rk :is(.yes){background:var(--g)}
 .rk :is(.no){background:var(--r)}
@@ -85,6 +84,9 @@
 .rk .rk-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start;grid-auto-flow:dense}
 .rk .rk-card{min-width:0;padding:14px 16px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
 .rk .rk-card.pick{border-color:#6b3a14}
+/* Están todas en la página; el navegador deja para después el dibujo de las que no se ven y el buscador las alcanza igual. */
+.rk .rk-cards>.rk-card{content-visibility:auto;contain-intrinsic-size:auto 500px}
+.rk .rk-card.found{border-color:var(--o);box-shadow:0 0 0 1px var(--o)}
 /* Una tarjeta con sus estadísticas abiertas usa todo el ancho; la siguiente ocupa el lugar que deja. */
 .rk .rk-card:has(.rk-detail){grid-column:1/-1}
 .rk .rk-card>header{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:14px;align-items:center}

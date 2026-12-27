@@ -12,11 +12,13 @@ import { dateKey, go, odd } from '../ui';
 import { FavTable } from './FavTable';
 import { SimulatedHistory } from './SimulatedHistory';
 import { historyMode, loadSimulated } from '../simulated';
+import { isCopied, loadCycle, otherItems, outcomeOf, settledFixtures, type CycleHistory, type CycleId } from '../favCycle';
+import { ArchivedList, CyclePanel } from './FavCycle';
 import { favoritesFor, forgetFavorites, keepFavorites, type FavReturn, type FavRow } from '../tableReturn';
 import { AnalyzeDialog, historyKeys, useLeagueKinds, widest, type AnalyzeOptions } from './PrePartido';
 
 type Outcome = 'won' | 'lost' | 'noalert' | 'pending' | 'void';
-type Item = { f: StudioFixture; outcome: Outcome; units: number; strategies: string[] };
+type Item = { f: StudioFixture; outcome: Outcome; units: number; strategies: string[]; half?: [number, number] | null };
 const RANGES = [['7', '7 días'], ['30', '30 días'], ['month', 'Este mes'], ['all', 'Todo']] as const;
 
 export function evaluate(f: StudioFixture): Item {
@@ -51,7 +53,7 @@ export function favoritesPlan(list: StudioFixture[], kindOf: (id: number | null 
 }
 
 export function Favorites({ vip = false }: { vip?: boolean } = {}) {
-  const { favFixtures: allFav, favTeams, toggleFavTeam, updateFavFixtures, profile, user, notify, syncFavorites } = useStudio();
+  const { favFixtures: allFav, favTeams, toggleFavTeam, updateFavFixtures, profile, user, notify, syncFavorites, favCycle } = useStudio();
   // Al abrir la sección se trae la lista del servidor (sin consultas a API-Football).
   useEffect(() => { syncFavorites(); }, [syncFavorites]);
   // Al volver de una evaluación abierta con el indicador, la sección queda como estaba: pestaña, filtros y posición.
@@ -92,8 +94,26 @@ export function Favorites({ vip = false }: { vip?: boolean } = {}) {
   // Favoritos VIP: los favoritos marcados con ♛ (misma base de datos; quitar la marca no borra el favorito).
   const favFixtures = useMemo(() => (vip ? allFav.filter(f => f.pick?.vip) : allFav), [allFav, vip]);
   const items = useMemo(() => favFixtures.map(evaluate), [favFixtures]);
-  const next = items.filter(i => i.outcome === 'pending' && statusKind(i.f.status.short) !== 'finished').sort((a, b) => Date.parse(a.f.date) - Date.parse(b.f.date));
-  const history = items.filter(i => i.outcome !== 'pending' || statusKind(i.f.status.short) === 'finished');
+  // Cuentas con ciclos en el servidor: un favorito sigue activo hasta su liquidación y el historial sale del archivo.
+  const cycle = vip ? null : favCycle;
+  const [cycleView, setCycleView] = useState<CycleId>('actual');
+  const [archive, setArchive] = useState<{ view: CycleId; data: CycleHistory | null; error: boolean } | null>(null);
+  const archiveKey = cycle && tab === 'hist' ? `${cycleView}|${cycle.settled}|${cycle.removed}|${cycle.active}` : '';
+  useEffect(() => {
+    if (!archiveKey) return;
+    let alive = true;
+    loadCycle(cycleView).then(data => { if (alive) setArchive({ view: cycleView, data, error: false }); }).catch(() => { if (alive) setArchive({ view: cycleView, data: null, error: true }); });
+    return () => { alive = false; };
+  }, [archiveKey, cycleView]);
+  const shownCycle = archive?.view === cycleView ? archive.data : null;
+  const settled = useMemo(() => (shownCycle ? settledFixtures(shownCycle).map(({ item, f }): Item => {
+    const outcome = outcomeOf(item);
+    return { f, outcome, half: item.half, strategies: strategiesOf(f), units: outcome === 'won' ? (f.pick?.odd ?? 1) - 1 : outcome === 'lost' ? -1 : 0 };
+  }) : []), [shownCycle]);
+  const ended = (i: Item) => i.outcome !== 'pending' || statusKind(i.f.status.short) === 'finished';
+  const ownEnded = cycle?.own_ends_on_finish ? items.filter(i => !isCopied(i.f) && ended(i)) : [];
+  const next = items.filter(i => cycle ? !ownEnded.includes(i) : (i.outcome === 'pending' && statusKind(i.f.status.short) !== 'finished')).sort((a, b) => Date.parse(a.f.date) - Date.parse(b.f.date));
+  const history = cycle ? (cycleView === 'actual' ? [...settled, ...ownEnded] : settled) : items.filter(i => i.outcome !== 'pending' || statusKind(i.f.status.short) === 'finished');
 
   /** ACTUALIZAR no consulta por sí solo: muestra qué hay guardado, a cuántos partidos afecta cada opción y cuánto costaría. */
   async function openUpdate() {
@@ -179,8 +199,8 @@ export function Favorites({ vip = false }: { vip?: boolean } = {}) {
       <div className="bp-row between" style={{ marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
         <h2 style={{ margin: 0, fontSize: 18 }}>{vip ? '♛ Favoritos VIP' : '⭐ Favoritos'}</h2>
         <div className="bp-row" style={{ flexWrap: 'wrap' }}>
-          <button type="button" className={`bp-pill sm ${tab === 'next' ? 'on' : ''}`} onClick={() => setTab('next')}>Próximos ({next.length})</button>
-          <button type="button" className={`bp-pill sm ${tab === 'hist' ? 'on' : ''}`} onClick={() => setTab('hist')}>Historial ({history.length})</button>
+          <button type="button" className={`bp-pill sm ${tab === 'next' ? 'on' : ''}`} onClick={() => setTab('next')}>{cycle ? 'Activos' : 'Próximos'} ({next.length})</button>
+          <button type="button" className={`bp-pill sm ${tab === 'hist' ? 'on' : ''}`} onClick={() => setTab('hist')}>Historial ({cycle ? cycle.settled + ownEnded.length : history.length})</button>
           <button type="button" className={`bp-pill sm ${tab === 'teams' ? 'on' : ''}`} onClick={() => setTab('teams')}>Equipos ({favTeams.length})</button>
           <button type="button" className="bp-pill sm" disabled={!favFixtures.length} onClick={() => void openUpdate()} title={busy ? 'Cancelar la actualización en curso (lo ya obtenido se conserva)' : 'Elegí qué actualizar: antes de consultar muestra cuántos partidos y cuántas consultas'}>{busy ? `■ Cancelar ${busy}` : '↻ Actualizar'}</button>
         </div>
@@ -192,8 +212,11 @@ export function Favorites({ vip = false }: { vip?: boolean } = {}) {
 
       {tab === 'next' && (next.length ? (
         <FavTable items={next.map(i => i.f)} version={version} back={returning.current} onReturned={returned} onLeave={leave} />
-      ) : <p className="bp-note" style={{ textAlign: 'center', marginTop: 30 }}>No tenés partidos guardados por jugarse. En <b>Pre partido</b> tocá la estrella ☆ de un partido para guardarlo acá. Cuando terminan pasan al <b>Historial</b>.</p>)}
+      ) : <p className="bp-note" style={{ textAlign: 'center', marginTop: 30 }}>No tenés partidos guardados por jugarse. En <b>Pre partido</b> tocá la estrella ☆ de un partido para guardarlo acá. {cycle ? 'Cuando se liquidan pasan' : 'Cuando terminan pasan'} al <b>Historial</b>.</p>)}
 
+      {tab === 'hist' && cycle && <CyclePanel counts={shownCycle} current={cycle} view={cycleView} onView={setCycleView} />}
+      {tab === 'hist' && ownEnded.length > 0 && cycleView === 'actual' && <p className="bp-note">Tus favoritos propios ya terminados ({ownEnded.length}) están en la lista de abajo; el recuadro solo cuenta como liquidados los compartidos.</p>}
+      {tab === 'hist' && cycle && archive?.view === cycleView && archive.error && <p className="bp-note" role="alert">No se pudo leer este ciclo. Se vuelve a intentar al cambiar de ciclo o de pestaña.</p>}
       {tab === 'hist' && hist.tabs && (
         <div className="bp-row" style={{ flexWrap: 'wrap', marginBottom: 10 }}>
           <button type="button" className={`bp-pill sm ${histView === 'auto' ? 'on' : ''}`} onClick={() => setHistView('auto')}>Apuestas automáticas</button>
@@ -257,8 +280,9 @@ export function Favorites({ vip = false }: { vip?: boolean } = {}) {
             </div>
           </div>
           {tableRows.length
-            ? <FavTable key={`${range}-${strategy}-${filter}`} items={tableRows.map(i => i.f)} version={version} back={returning.current} onReturned={returned} onLeave={leave} result={f => <Result i={items.find(i => i.f === f)!} />} />
-            : <p className="bp-note">Sin partidos en este período. Tocá «Actualizar» para traer los marcadores finales.</p>}
+            ? <FavTable key={`${range}-${strategy}-${filter}`} items={tableRows.map(i => i.f)} version={version} back={returning.current} onReturned={returned} onLeave={leave} result={f => <Result i={tableRows.find(i => i.f === f)!} />} />
+            : <p className="bp-note">Sin partidos en este período. {cycle ? 'Los favoritos llegan acá cuando se liquidan.' : 'Tocá «Actualizar» para traer los marcadores finales.'}</p>}
+          {cycle && shownCycle && <ArchivedList items={otherItems(shownCycle)} />}
             <div className="bp-box"><h4>Por estrategia</h4>
               <table className="bp-dt"><thead><tr><th className="l">Estrategia</th><th>Apuestas</th><th>Acierto</th><th>Yield</th></tr></thead>
                 <tbody>{strategies.map(st => { const x = sum(ranged.filter(i => i.strategies.includes(st))); return (
@@ -284,7 +308,7 @@ export function Favorites({ vip = false }: { vip?: boolean } = {}) {
 const RESULTS: Record<Outcome, [string, string]> = { won: ['w', 'Ganada'], lost: ['l', 'Perdida'], noalert: ['d', 'Sin cuota'], void: ['d', 'Nulo'], pending: ['d', 'Pendiente'] };
 function Result({ i }: { i: Item }) {
   const [cls, label] = RESULTS[i.outcome];
-  return <span className="bp-fav-result"><span className={`bp-res ${cls}`}>{label}</span>{i.units ? <b className={i.units > 0 ? 'ok' : 'ko'}>{i.units > 0 ? '+' : ''}{i.units.toFixed(2)}U</b> : null}</span>;
+  return <span className="bp-fav-result"><span className={`bp-res ${cls}`}>{label}</span>{i.half && <b>1T {i.half.join('-')}</b>}{i.units ? <b className={i.units > 0 ? 'ok' : 'ko'}>{i.units > 0 ? '+' : ''}{i.units.toFixed(2)}U</b> : null}</span>;
 }
 
 function Curve({ values }: { values: number[] }) {

@@ -100,7 +100,7 @@ function TeamStatsCard({ stats, side, pending }: { stats: RealTeamStats | undefi
       : 'No hay partidos históricos con datos válidos en las temporadas consultadas.'}</p>{stats.warning && <p className="bp-note">{stats.warning}</p>}</section>;
   }
   const kind = stats.current_streak_type === 'with_goal' ? 'with' : stats.current_streak_type === 'without_goal' ? 'without' : '';
-  const label = kind === 'with' ? 'CON gol 1T' : kind === 'without' ? 'SIN gol 1T' : 'Sin datos 1T';
+  const label = kind === 'with' ? 'CON GOL 1T' : kind === 'without' ? 'SIN GOL 1T' : 'Sin datos 1T';
   const pctHt = stats.goals_ht_percentage;
   return (
     <section className="bp-sc-team-card">
@@ -114,8 +114,8 @@ function TeamStatsCard({ stats, side, pending }: { stats: RealTeamStats | undefi
         <Bar value={pctHt} />
       </div>
       <div className="bp-sc-rows">
-        <div><span>Racha máxima con gol 1T</span><strong>{stats.goal_record ?? '—'}</strong></div>
-        <div><span>Récord sin gol 1T</span><strong>{stats.no_goal_record ?? '—'}</strong></div>
+        <div><span>Racha máxima CON GOL 1T</span><strong>{stats.goal_record ?? '—'}</strong></div>
+        <div><span>Récord SIN GOL 1T</span><strong>{stats.no_goal_record ?? '—'}</strong></div>
         {([['Goles x partido', stats.average_total_goals], ['A favor', stats.average_goals_for], ['En contra', stats.average_goals_against], ['Goles 1T', stats.average_ht_goals]] as const).map(([l, v]) => (
           <div key={l}><span>{l}</span><strong>{v == null ? (pending ? '…' : '—') : v.toFixed(2)}</strong></div>
         ))}

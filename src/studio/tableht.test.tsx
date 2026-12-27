@@ -135,7 +135,7 @@ describe('tarjetas del Escáner', () => {
       home_team: { id: 7, name: 'Espanyol', logo: null }, away_team: { id: 9, name: 'Celta Vigo', logo: null } } as unknown as StudioFixture;
     const html = renderToStaticMarkup(<ScannerView fx={fx} analysis={null} stats={stats}
       competition={{ name: 'La Liga', seasons: [2026, 2025], market: htOver, result: null, index: new Map(), t: 0, homeId: 7, awayId: 9 }} />);
-    for (const text of ['RACHA ACTUAL', 'Racha máxima con gol 1T', 'Récord sin gol 1T', 'Goles x partido', 'A favor', 'En contra', 'Goles 1T', '33/56', 'España', 'Local', 'Visitante'])
+    for (const text of ['RACHA ACTUAL', 'Racha máxima CON GOL 1T', 'Récord SIN GOL 1T', 'Goles x partido', 'A favor', 'En contra', 'Goles 1T', '33/56', 'España', 'Local', 'Visitante'])
       expect(html).toContain(text);
   });
 });

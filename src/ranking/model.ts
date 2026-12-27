@@ -78,6 +78,10 @@ export const ORDERS: Record<Order, (a: Match, b: Match) => number> = {
   mejores: byPoints, hora: (a, b) => a.kickoff - b.kickoff || byPoints(a, b), probabilidad: (a, b) => (b.probability.value ?? -1) - (a.probability.value ?? -1) || byPoints(a, b),
 };
 export const applyFilters = (list: Match[], f: Filters) => list.filter(m => accepts(m, f)).sort(ORDERS[f.order]);
+/** Fila del buscador Ctrl + F. */
+export const findable = (m: Match, place: number, long: boolean) => ({
+  id: m.id, home: m.home.name, away: m.away.name, place, time: `${long ? `${dayMonth(m.kickoff)} ` : ''}${clock(m.kickoff)}`, league: [m.league.country, m.league.name].filter(Boolean).join(' · '),
+});
 /** Cuántos filtros cambian qué partidos se ven (el orden no cuenta). */
 export const active = (f: Filters) => (Object.keys(NO_FILTERS) as (keyof Filters)[]).filter(k => k !== 'order' && f[k] !== NO_FILTERS[k]).length;
 /** Los filtros que también se pueden comprobar con partidos pasados. */

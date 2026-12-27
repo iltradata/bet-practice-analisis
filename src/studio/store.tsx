@@ -8,7 +8,8 @@ import { STANDARD_CRITERIA, type CriteriaSet, type SubSample } from './prematch'
 import { seedPresets } from './filters';
 import { PresetChanged, isPrivatePreset, keepPrivateOrigins, privateApi, resolvePrivate, splitPresets, type PrivateAnswer } from './privatePresets';
 import { addSelection, manualOrigin, mergeDuplicates, type FavOrigin } from './favorites';
-import { diffLists, favoritesApi, fixtureKey, isEmpty, joinChanges, mergeWithServer, teamKey, type FavChanges, type ServerFavorites } from './favSync';
+import type { CycleCounts } from './favCycle';
+import { diffLists, favoritesApi, fixtureKey, isEmpty, joinChanges, mergeWithServer, refused, teamKey, type FavChanges, type ServerFavorites } from './favSync';
 
 export type Range = { min: number | null; max: number | null };
 /** Perfil del usuario: reúne las muestras de cuota justa, PPG, estadísticas y rachas, los criterios y sus favoritos. */
@@ -120,6 +121,8 @@ type StudioApi = StudioData & {
   replaceAll: (data: Partial<StudioData>) => Promise<void>;
   /** Trae la lista de favoritos del servidor y sube lo que falte (no consulta API-Football). */
   syncFavorites: () => void;
+  /** Ciclo actual del historial de favoritos; null si esta cuenta no lo lleva en el servidor. */
+  favCycle: CycleCounts | null;
   notify: (message: string, kind?: 'ok' | 'error') => void;
   toast: { message: string; kind: 'ok' | 'error' } | null;
 };
@@ -149,6 +152,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   // Una sola fila de envíos; los cambios que no llegaron se reintentan en la próxima sincronización.
   const latest = useRef(data);
   latest.current = data;
+  const [favCycle, setFavCycle] = useState<CycleCounts | null>(null);
+  const showCycle = useCallback((c: CycleCounts | null | undefined) => setFavCycle(old => (JSON.stringify(old) === JSON.stringify(c ?? null) ? old : c ?? null)), []);
   const favs = useRef({ enabled: false, pending: { upserts: [], removes: [] } as FavChanges, queue: Promise.resolve(), seq: 0, pulling: false, last: 0, warned: false });
   const showServer = useCallback((fixtures: StudioFixture[], teams: FavTeam[], only?: { fixtures: StudioFixture[]; teams: FavTeam[] }) => {
     let shown = false;
@@ -171,13 +176,16 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       try {
         const server = await favoritesApi.send(batch);
         f.warned = false;
+        showCycle(server.cycle);
+        const late = refused(batch, server);
+        if (late) notify(late === 1 ? 'Ese partido ya está liquidado: quedó en el historial de Favoritos.' : `${late} partidos ya están liquidados: quedaron en el historial de Favoritos.`);
         if (server.enabled && seq === f.seq && isEmpty(f.pending)) showServer(server.fixtures, server.teams);
       } catch {
         f.pending = joinChanges(batch, f.pending);
         if (!f.warned) { f.warned = true; notify('No se pudo guardar el cambio de favoritos en el servidor: queda en este navegador y se reintenta solo.', 'error'); }
       }
     });
-  }, [notify, showServer]);
+  }, [notify, showCycle, showServer]);
   const queueFavs = useCallback((c: FavChanges) => {
     const f = favs.current;
     if (!f.enabled || isEmpty(c)) return;
@@ -194,13 +202,14 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       const server: ServerFavorites | null = await favoritesApi.load().catch(() => null);
       if (!server) return;
       f.enabled = server.enabled;
+      showCycle(server.cycle);
       if (!server.enabled || !isEmpty(f.pending)) return;
       const d = latest.current;
       const merged = mergeWithServer(server, d.favFixtures, d.favTeams);
       if (JSON.stringify([merged.fixtures, merged.teams]) !== JSON.stringify([d.favFixtures, d.favTeams])) showServer(merged.fixtures, merged.teams, { fixtures: d.favFixtures, teams: d.favTeams });
       if (!isEmpty(merged.upload)) queueFavs(merged.upload);
     } finally { f.pulling = false; }
-  }, [flushFavs, queueFavs, showServer]);
+  }, [flushFavs, queueFavs, showCycle, showServer]);
   const syncFavorites = useCallback(() => { void pullFavs(); }, [pullFavs]);
   // Al iniciar sesión (se monta con la sesión ya aprobada), al volver a la pestaña y, a la vista, cada 45 s.
   useEffect(() => {
@@ -304,7 +313,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     const criteria = user.criteriaId === 'none' ? null : sets.find(c => c.id === user.criteriaId) ?? sets[0];
     return {
       ...data, profile, user, criteria, toast, notify,
-      syncFavorites,
+      syncFavorites, favCycle,
       updateSettings: patch => setData(d => {
         const settings = { ...d.settings, ...patch };
         void persist('settings', 'studio', settings);
@@ -399,7 +408,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         if (patch.favFixtures || patch.favTeams) void pullFavs(true);
       },
     };
-  }, [data, toast, notify, persist, showPrivate, savePrivate, queueFavs, pullFavs, syncFavorites]);
+  }, [data, toast, notify, persist, showPrivate, savePrivate, queueFavs, pullFavs, syncFavorites, favCycle]);
 
   return <Ctx.Provider value={api}>{children}</Ctx.Provider>;
 }

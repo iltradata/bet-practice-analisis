@@ -99,7 +99,13 @@ $env:ACCESS_DEV_BYPASS='1'; $env:ACCESS_DB_PATH="$env:TEMP\access_dev.sqlite3"; 
 $env:VITE_API_BASE_URL='http://localhost:8001'; npx vite --port 5174
 ```
 
+## Ciclos de FAVORITOS
+
+Las cuentas con historial en el servidor ven **Activos** (hasta la liquidación) e **Historial** con dos ciclos: el actual, desde el 26/12/2026, y el anterior. El resto de las cuentas conserva Próximos / Historial. Las apuestas automáticas y su bank no dependen del ciclo.
+
 ## RANKING HT
+
+Todas las tarjetas de la fecha están en la página, sin «Ver más». Ctrl + F abre el mismo buscador de 1 GOL PRIMER TIEMPO.
 
 Pestaña `#/ranking`: puntúa de 0 a 7 los partidos según tendencia de gol en el primer tiempo, con rendimiento y comprobación sobre partidos pasados. Solo lee datos guardados en el servidor; no consulta proveedores. Código en `src/ranking/`; reglas, datos y límites en `docs/ranking-ht/METODO.md`.
 

@@ -1,8 +1,9 @@
 // RANKING HT. Módulo independiente: datos en source.ts, reglas de pantalla en model.ts y estilos propios (.rk-…).
 // Solo lee lo que ya está guardado en el servidor; ninguna acción de esta pestaña consulta a un proveedor.
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { MatchFinder } from '../studio/pages/MatchFinder';
 import { dateKey, go, longDay, shiftDate, type Route } from '../studio/ui';
-import { NO_FILTERS, RANGES, applyFilters, clock, fullDay, keyDay, percent, ratio, type Day, type Filters } from './model';
+import { NO_FILTERS, RANGES, applyFilters, clock, findable, fullDay, keyDay, percent, ratio, type Day, type Filters } from './model';
 import { useDay, usePerformance } from './source';
 import { FilterBar } from './Filters';
 import { MatchCard } from './MatchCard';
@@ -13,7 +14,6 @@ import { Wait } from './parts';
 import './ranking.css';
 
 export const VIEWS = [['partidos', 'PARTIDOS'], ['rendimiento', 'RENDIMIENTO'], ['comprobacion', 'COMPROBACIÓN'], ['metodo', 'CÓMO SE PUNTÚA']] as const;
-const PAGE = 20;
 const DATE = /^20\d\d-\d\d-\d\d$/;
 
 export function Ranking({ route }: { route: Route }) {
@@ -81,9 +81,18 @@ export function Status({ d }: { d: Day }) {
 }
 
 export function MatchList({ d, filters, onFilters, onDate }: { d: Day; filters: Filters; onFilters: (f: Filters) => void; onDate: Dates['onDate'] }) {
-  const [page, setPage] = useState(1);
   const shown = useMemo(() => applyFilters(d.matches, filters), [d.matches, filters]);
-  useEffect(() => setPage(1), [filters, d.date, d.days]);
+  // Ctrl + F: busca en todos los partidos de la fecha, no en los que se alcanzan a ver.
+  const [found, setFound] = useState<number | null>(null);
+  const items = useMemo(() => shown.map((m, i) => findable(m, i + 1, d.days > 1)), [shown, d.days]);
+  const hidden = useMemo(() => { const seen = new Set(shown.map(m => m.id)); return d.matches.filter(m => !seen.has(m.id)).map(m => findable(m, 0, false)); }, [d.matches, shown]);
+  const goTo = useCallback((id: number) => {
+    setFound(id);
+    // Las tarjetas lejanas recién toman su altura real al acercarse: se ajusta una vez más.
+    const move = () => document.getElementById(`rk-${id}`)?.scrollIntoView({ block: 'center' });
+    move(); requestAnimationFrame(() => requestAnimationFrame(move));
+  }, []);
+  const unmark = useCallback(() => setFound(null), []);
   const leagues = useMemo(() => {
     const map = new Map(d.matches.map(m => [m.league.id, m.league]));
     return [...map.values()].sort((a, b) => (a.country ?? '').localeCompare(b.country ?? '') || a.name.localeCompare(b.name));
@@ -91,14 +100,14 @@ export function MatchList({ d, filters, onFilters, onDate }: { d: Day; filters: 
   const s = d.status, out = Object.values(d.outOfScope).reduce((a, b) => a + b, 0);
   return (
     <>
+      <MatchFinder key={`${d.date}:${d.days}`} items={items} hidden={hidden} onGo={goTo} onClose={unmark} />
       {s.unconfirmed > 0 && <p className="rk-warn" role="note"><span><b>{s.unconfirmed === s.scheduled ? 'Ninguna racha está confirmada' : `${s.unconfirmed} de ${s.scheduled} partidos tienen una racha sin confirmar`}.</b> Faltan resultados guardados anteriores a estos partidos. Esas rachas quedan pendientes y no suman puntos.</span>
         {d.lastComplete && d.lastComplete !== d.date && <button type="button" className="rk-btn" onClick={() => onDate(d.lastComplete!)}>Ver la última jornada completa ({keyDay(d.lastComplete)})</button>}</p>}
       <FilterBar day value={filters} leagues={leagues} onChange={onFilters} />
       <p className="rk-count" role="status"><span>Mostrando <b>{shown.length}</b> de {d.matches.length} partidos</span><a href="#/ranking/comprobacion">Comprobar estos filtros con partidos pasados</a>
         <span className="rk-legend"><i className="yes" /> con gol en el 1T <i className="no" /> sin gol <i className="na" /> sin dato</span></p>
       {!shown.length ? <div className="rk-empty"><b>{d.matches.length ? 'Ningún partido cumple estos filtros' : 'No hay partidos guardados de esta fecha'}</b>{!d.matches.length && <span>Se muestran los partidos de las listas y calendarios ya guardados.</span>}{d.matches.length > 0 && <button type="button" className="rk-btn" onClick={() => onFilters({ ...NO_FILTERS, order: filters.order })}>Quitar filtros</button>}</div>
-        : <div className="rk-cards">{shown.slice(0, page * PAGE).map(m => <MatchCard key={m.id} m={m} rules={d.rules} long={d.days > 1} />)}</div>}
-      {shown.length > page * PAGE && <button type="button" className="rk-btn rk-more" onClick={() => setPage(page + 1)}>Ver más partidos ({shown.length - page * PAGE})</button>}
+        : <div className="rk-cards">{shown.map(m => <MatchCard key={m.id} m={m} rules={d.rules} long={d.days > 1} found={m.id === found} />)}</div>}
       {out > 0 && <p className="rk-dim">Hay {out} partidos más ese día que no se clasifican: son copas o ligas sin historial guardado.</p>}
     </>
   );

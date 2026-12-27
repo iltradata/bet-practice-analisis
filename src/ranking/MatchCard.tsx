@@ -8,12 +8,12 @@ const STATE: Partial<Record<Match['state'], string>> = { aplazado: 'Aplazado o c
 /** Terminado hace poco: el resultado se usa recién 48 h después, cuando el proveedor ya no lo corrige. */
 const stateText = (m: Match) => (m.state !== 'sin_resultado' ? STATE[m.state] : ['FT', 'AET', 'PEN'].includes(m.status) ? 'Terminado, resultado en espera de 48 h' : Date.now() / 1000 < m.kickoff + 3 * 3600 ? 'Ya empezó, sin resultado guardado' : 'Ya se jugó, resultado sin guardar');
 
-export const MatchCard = memo(function MatchCard({ m, rules, long }: { m: Match; rules: Rules; long: boolean }) {
+export const MatchCard = memo(function MatchCard({ m, rules, long, found = false }: { m: Match; rules: Rules; long: boolean; /** Resultado abierto con el buscador. */ found?: boolean }) {
   const [open, setOpen] = useState(false);
   const met = m.criteria.filter(c => c.points), unknown = m.criteria.filter(c => c.met === null);
   const p = m.probability, odds = usableOdds(m);
   return (
-    <article className={`rk-card${m.recommended ? ' pick' : ''}`} aria-label={`${m.home.name} contra ${m.away.name}`}>
+    <article id={`rk-${m.id}`} className={`rk-card${m.recommended ? ' pick' : ''}${found ? ' found' : ''}`} aria-label={`${m.home.name} contra ${m.away.name}`}>
       <header>
         <p><Logo src={m.league.flag} alt={m.league.country ?? m.league.name} size={15} /><span>{[m.league.country, m.league.name].filter(Boolean).join(' · ')}</span></p>
         <time dateTime={new Date(m.kickoff * 1000).toISOString()}>{long && `${dayMonth(m.kickoff)} · `}{clock(m.kickoff)}</time>

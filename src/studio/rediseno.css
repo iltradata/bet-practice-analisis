@@ -370,3 +370,5 @@ html:has(.bp-help-btn){overflow-y:scroll} /* si al abrir hiciera falta la barra 
 @keyframes bp-tip-in{from{opacity:0}to{opacity:1}}
 @media (prefers-reduced-motion:reduce){.studio .bp-tip{animation:none}}
 @media (pointer:coarse){.studio .bp-tip .bp-tip-go{padding:14px}}
+/* FAVORITOS: ciclo del historial */
+.studio .bp-cycle{margin-bottom:14px}.studio .bp-cycle>.bp-note{margin-top:8px}.studio .bp-cycle-scroll{overflow-x:auto}

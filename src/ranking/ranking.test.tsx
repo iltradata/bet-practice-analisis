@@ -3,8 +3,10 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error: el proyecto no incluye los tipos de Node; vitest entrega vacío un CSS importado, así que se lee del disco.
 import { readFileSync } from 'node:fs';
-import { NO_FILTERS, RANGES, accepts, active, applyFilters, checkQuery, chip, clock, fair, fullDay, metText, percent, ratio, shareText, usableOdds, type Criterion, type Match, type Rules, type Streak, type Team } from './model';
+import { NO_FILTERS, RANGES, accepts, active, applyFilters, checkQuery, chip, clock, fair, findable, fullDay, metText, percent, ratio, shareText, usableOdds, type Criterion, type Day, type Match, type Rules, type Streak, type Team } from './model';
 import { MatchCard } from './MatchCard';
+import { MatchList } from './Ranking';
+import { findMatches } from '../studio/matchFinder';
 import { Points } from './MatchDetail';
 import { Cell, Wait } from './parts';
 
@@ -25,6 +27,27 @@ const six = () => match({
   points: 6, recommended: true, reasons: [{ rule: 'racha', team: 1 }, { rule: 'racha', team: 2 }], odds: odds(1.25), probability: { value: .8, home: [13, 14], away: [12, 13], base: [80, 100], reason: null },
   criteria: criteria({ cuota: { met: true, points: 3 }, racha: { met: true, points: 2 }, probabilidad: { met: true, points: 1 } }),
   home: team(1, 'Uno', { length: 9, streaks: { with: streak(9, 8, 'superando'), without: streak(0, 1) } }), away: team(2, 'Dos', { length: 5, streaks: { with: streak(5, 8), without: streak(0, 1) } }),
+});
+
+describe('buscador Ctrl + F', () => {
+  const pair = (h: string, a: string) => match({ home: team(1, h), away: team(2, a) });
+  const list = [...Array.from({ length: 300 }, (_, i) => pair(`Local ${i}`, `Visita ${i}`)), pair('Liverpool', 'Everton'), pair('Celtic', 'Livingston'), pair('Manchester City', 'Brøndby'), pair('Chelsea', 'Manchester United'), pair('Atlético Ñandú', 'Köln')];
+  const find = (q: string) => findMatches(list.map((m, i) => findable(m, i + 1, false)), q).map(x => x.place);
+  it('encuentra local y visitante, parcial, sin tildes y en toda la fecha', () => {
+    expect(find('liv')).toEqual([301, 302]);
+    expect(find('MANCHESTER')).toEqual([303, 304]);
+    expect(find('atletico nandu')).toEqual([305]);
+    expect(find('brondby')).toEqual([303]);
+    expect(find('koln')).toEqual([305]);
+    expect(find('zzz')).toEqual([]);
+  });
+  it('todas las tarjetas de la fecha están en la página, sin «Ver más»', () => {
+    const d = { date: '2026-12-26', days: 1, matches: list, rules, status: { scheduled: 305, unconfirmed: 0 }, outOfScope: {}, lastComplete: null } as unknown as Day;
+    const out = html(<MatchList d={d} filters={NO_FILTERS} onFilters={() => {}} onDate={() => {}} />);
+    expect(out.match(/<article/g)).toHaveLength(305);
+    expect(out).toContain('Livingston');
+    expect(out).not.toContain('Ver más');
+  });
 });
 
 describe('filtros', () => {
@@ -153,7 +176,7 @@ describe('aislamiento', () => {
   it('no depende de otros módulos, solo lee y no nombra a un proveedor', () => {
     expect(Object.keys(sources).length).toBeGreaterThan(8);
     for (const [f, s] of Object.entries(sources)) {
-      for (const [, from] of s.matchAll(/from '([^']+)'/g)) expect(['react', '../studio/ui', '../realApi'].includes(from) || from.startsWith('./'), `${f}: ${from}`).toBe(true);
+      for (const [, from] of s.matchAll(/from '([^']+)'/g)) expect(['react', '../studio/ui', '../realApi', /* el buscador Ctrl + F de 1 GOL, tal cual */ '../studio/pages/MatchFinder'].includes(from) || from.startsWith('./'), `${f}: ${from}`).toBe(true);
       expect(s, f).not.toMatch(/api-football|api-sports|odds-api|aeg|method:|localStorage|loadFixtures|loadOdds/i);
     }
   });

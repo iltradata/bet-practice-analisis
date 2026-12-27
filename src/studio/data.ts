@@ -15,6 +15,7 @@ import { Evidence, SPAN as PLAYED, completeHistory, type HistoryReview } from '.
 import { analysisFinals, missingFinals, rebuildStats, type RebuiltStats } from './rebuiltStats';
 
 export type StudioFixture = RealFixture & {
+  /** Favorito ya liquidado: solo lectura, con los datos que tenía al salir de la lista activa. Nunca se envía ni se guarda. */ archived?: boolean;
   league_id?: number | null;
   league_season?: number | null;
   league_logo?: string | null;

@@ -5,9 +5,11 @@
 import { REAL_API_BASE } from '../realApi';
 import type { StudioFixture } from './data';
 import type { FavTeam } from './store';
+import { parseCycle, type CycleCounts } from './favCycle';
 import { DEFAULT_MARKET, mergeDuplicates } from './favorites';
 
-export type ServerFavorites = { enabled: boolean; shared: boolean; revision: number; fixtures: StudioFixture[]; teams: FavTeam[]; removed: string[] };
+export type ServerFavorites = { enabled: boolean; shared: boolean; revision: number; fixtures: StudioFixture[]; teams: FavTeam[]; removed: string[];
+  /** Contadores del ciclo actual; null en las cuentas sin historial en el servidor. */ cycle?: CycleCounts | null };
 export const NO_SERVER: ServerFavorites = { enabled: false, shared: false, revision: 0, fixtures: [], teams: [], removed: [] };
 export type FavChange = { kind: 'fixture' | 'team'; item: StudioFixture | FavTeam; add?: true };
 export type FavChanges = { upserts: FavChange[]; removes: string[] };
@@ -30,6 +32,11 @@ export function diffLists<T extends StudioFixture | FavTeam>(kind: FavChange['ki
   return { upserts, removes: [...old.keys()].filter(k => !now.has(k)) };
 }
 export const joinChanges = (...all: FavChanges[]): FavChanges => ({ upserts: all.flatMap(c => c.upserts), removes: all.flatMap(c => c.removes) });
+/** Partidos que se quiso agregar y el servidor no aceptó porque ya están liquidados. */
+export const refused = (sent: FavChanges, server: ServerFavorites): number => {
+  const out = new Set(server.removed);
+  return sent.upserts.filter(u => u.add && u.kind === 'fixture' && out.has(fixtureKey(u.item as StudioFixture)) && !sent.removes.includes(fixtureKey(u.item as StudioFixture))).length;
+};
 export const isEmpty = (c: FavChanges) => !c.upserts.length && !c.removes.length;
 
 /**
@@ -70,7 +77,7 @@ const PATH = '/api/v1/betpractice/favorites';
 function parse(b: unknown): ServerFavorites {
   const x = b as Partial<ServerFavorites> | null;
   if (!x || x.enabled !== true || !Array.isArray(x.fixtures) || !Array.isArray(x.teams)) return NO_SERVER;
-  return { enabled: true, shared: x.shared === true, revision: Number(x.revision) || 0, fixtures: x.fixtures, teams: x.teams, removed: Array.isArray(x.removed) ? x.removed : [] };
+  return { enabled: true, shared: x.shared === true, revision: Number(x.revision) || 0, fixtures: x.fixtures, teams: x.teams, removed: Array.isArray(x.removed) ? x.removed : [], cycle: parseCycle(x.cycle) };
 }
 async function call(path: string, init?: RequestInit): Promise<ServerFavorites> {
   const r = await fetch(`${REAL_API_BASE}${path}`, { credentials: 'include', cache: 'no-store', signal: AbortSignal.timeout(10_000), ...init });
