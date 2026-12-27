@@ -72,7 +72,7 @@ function Rules({ data }: { data: Listed }) {
       <p className="rq-sub">Reglas oficiales de Colombia, leídas el {data.rulesDate.split('-').reverse().join('/')}. Coinciden en 90 minutos más el tiempo añadido, sin prórroga, con devolución y medias apuestas. Pueden diferir si el partido se abandona o se aplaza. Las de Pinnacle se leyeron en extractos de sus páginas oficiales, sin confirmar la versión vigente ni cómo cuenta los autogoles.</p>
       <div className="rq-scroll"><table>
         <thead><tr><th scope="col">Casa</th><th scope="col">Origen de precios</th><th scope="col">Cuotas de Colombia</th><th scope="col">{MARKET.goles}</th><th scope="col">{MARKET.handicap}</th></tr></thead>
-        <tbody>{data.houses.filter(h => h.rules).map(h => <tr key={h.id}><th scope="row">{h.name}</th><td>{h.platform ?? 'Desconocido'}</td><td>{h.covered ? 'Disponibles' : 'Sin cobertura: deshabilitada'}</td><td>{RULES[h.rules!.goles]}</td><td>{RULES[h.rules!.handicap]}</td></tr>)}</tbody>
+        <tbody>{data.houses.filter(h => h.rules).map(h => <tr key={h.id}><th scope="row">{h.name}</th><td>{h.platform ?? 'Desconocido'}</td><td>{h.covered ? 'Disponibles' : h.id === 'betano' ? 'Sin cobertura: deshabilitada' : 'Sin leer en estos partidos'}</td><td>{RULES[h.rules!.goles]}</td><td>{RULES[h.rules!.handicap]}</td></tr>)}</tbody>
       </table></div>
     </section>
   );

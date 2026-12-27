@@ -252,7 +252,7 @@ describe('MERCADOS DE PARTIDO', () => {
   const totals = { signals: 1, clv: 0.031, clvMatches: 1, profit: -1, settledMatches: 1 };
   it('las señales dicen qué evidencia tienen, la cuota mínima y las dos casas de Kambi juntas', () => {
     const html = show({ ...data([row({})]), signals: { current: [SIGNAL], history: [], totals } } as MatchMarketsData);
-    for (const t of ['Candidata experimental', 'no son apuestas recomendadas', 'Más de 2.5 goles', 'BetPlay y Rushbet', 'Mínima de entrada', '2.04', '2.08', '+4.0%', '1 fuente']) expect(html).toContain(t);
+    for (const t of ['Candidata experimental', 'No son apuestas recomendadas', 'Más de 2.5 goles', 'BetPlay y Rushbet', 'Mínima de entrada', '2.04', '2.08', '+4.0%', '1 fuente']) expect(html).toContain(t);
     expect(html).not.toMatch(/Value validada|Value de mercado|Señales anteriores/);
     expect(show({ ...data([row({})]), signals: { current: [], history: [], totals } } as MatchMarketsData)).toContain('Ninguna señal vigente');
   });

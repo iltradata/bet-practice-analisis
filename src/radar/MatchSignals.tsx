@@ -66,7 +66,7 @@ export function MatchTop({ data, now }: { data: Listed; now: number }) {
   return (
     <section className="rq-block">
       <h2>Señales en mercados de partido</h2>
-      {list.length ? <><p className="rq-sub">Las candidatas experimentales no son apuestas recomendadas: todavía no se demostró que este método gane dinero.</p><div className="rq-list">{list.map(s => <Signal key={s.id} s={s} now={now} />)}</div></>
+      {list.length ? <><p className="rq-sub">No son apuestas recomendadas: todavía no se demostró que este método gane dinero. Estas diferencias suelen durar pocos minutos: revisá la cuota en la casa.</p><div className="rq-list">{list.map(s => <Signal key={s.id} s={s} now={now} />)}</div></>
         : <div className="rq-empty"><b>Ninguna señal vigente</b><span>Se necesita una lectura de los últimos 30 minutos y una cuota con EV de al menos {percent(data.minimumEv)}.</span></div>}
     </section>
   );
