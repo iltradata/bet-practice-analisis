@@ -249,7 +249,7 @@ export function ScannerView({ fx, analysis, stats: original, rebuilt, unsure = f
               </tr>
             ))}</tbody>
           </table></div>
-        ) : <p className="bp-note">{analysis ? 'El backend no devolvió auditoría para este análisis (versión anterior o caché).' : 'Sin análisis del Escáner.'}</p>}
+        ) : <p className="bp-note">{analysis ? 'El detalle técnico se conserva hasta 7 días después del partido. Los porcentajes y los partidos usados siguen acá.' : 'Sin análisis del Escáner.'}</p>}
         <h4>B · {competition.name}, {seasonsText(competition.seasons)}</h4>
         {[competition.homeId, competition.awayId].map(id => {
           const rows = competitionAudit(competition.index, id, competition.t, competition.market, comp, competition.seasons);

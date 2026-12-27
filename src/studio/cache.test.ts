@@ -85,6 +85,11 @@ describe('reapertura sin consultas innecesarias', () => {
     expect(scannerExpiry(made(row(H, 'NS', { league_type: 'Friendly' })), NOW, NOW + 6 * H)).toBe(Infinity);
     expect(scannerExpiry(made(row(-5 * H)), NOW, NOW + 6 * H)).toBe(NOW + D); // atrasado en el proveedor
     expect(scannerExpiry(made(), NOW, NOW + 9 * D)).toBe(NOW + 3 * D); // calculado con mucha anticipación
+    const slim = Object.assign({}, made(row(H)), { audit: undefined });
+    const old = Object.assign({}, slim, { updated_at: new Date(NOW - 10 * D).toISOString() });
+    expect(scannerExpiry(slim, NOW, NOW + 6 * H)).toBe(NOW + D); // sin detalle técnico, todavía por jugarse
+    expect(scannerExpiry(old, NOW - 10 * D, NOW - 8 * D)).toBe(Infinity); // detalle retirado a los 7 días: no se ofrece recalcular
+    expect(scannerExpiry(old, NOW - 10 * D, NOW - 6 * D)).toBe(NOW - 9 * D);
   });
 });
 

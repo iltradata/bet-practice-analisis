@@ -675,7 +675,8 @@ export function scannerExpiry(a: RealAnalysis, at: number, kickoff: number | und
   const done = Date.parse(a.updated_at) || at;
   if (kickoff == null || !Number.isFinite(kickoff)) return done + DAY;
   if (done >= kickoff) return Infinity;
-  if (!a.audit) return done + DAY;
+  // Terminado hace más de 7 días: el servidor ya quitó el detalle técnico. Su muestra no puede cambiar: no se ofrece recalcular.
+  if (!a.audit) return Date.now() > kickoff + SPAN + 7 * DAY ? Infinity : done + DAY;
   const pending = a.audit.filter(r => r.fixture_id !== a.fixture_id && !SETTLED.has(r.status ?? '') && !friendly(r))
     .map(r => Date.parse(r.date ?? '')).filter(t => t < kickoff).map(t => t + SPAN);
   const coming = pending.filter(t => t > done);
