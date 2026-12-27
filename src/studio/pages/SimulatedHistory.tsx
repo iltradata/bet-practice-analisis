@@ -36,21 +36,21 @@ export function SimulatedView({ answer }: { answer: SimAnswer | null }) {
       <div className="bp-sim-head">
         <span className="bp-muted">{d.market} · {SOURCE_LABEL} · entrada con cuota ≥ {d.min_odd}, 0-0 y primer tiempo · stake fijo {usd(d.stake)} (1U)</span>
       </div>
-      {d.activated_at && <p className="bp-note">{d.cycle_started_at ? <>Operaciones y métricas desde el {dateTime(d.cycle_started_at)}. El bank conserva su saldo completo.</> : <>Activado el {dateTime(d.activated_at)}. Solo cuentan los favoritos agregados desde entonces.</>} La entrada es la primera observación válida del servidor (consulta cada {d.settings.poll_seconds} s), no un registro instantáneo. Simulación: no hay apuestas reales.</p>}
+      {d.activated_at && <p className="bp-note">{d.cycle_started_at ? <>Bank, operaciones y métricas desde el {dateTime(d.cycle_started_at)}.</> : <>Activado el {dateTime(d.activated_at)}. Solo cuentan los favoritos agregados desde entonces.</>} La entrada es la primera observación válida del servidor (consulta cada {d.settings.poll_seconds} s), no un registro instantáneo. Simulación: no hay apuestas reales.</p>}
 
       <h4 className="bp-sim-title">Bank</h4>
       <div className="bp-kpis">
         <div className="bp-kpi"><span>Bank inicial</span><b>{usd(d.bank_start)}</b><small>stake plano {usd(d.stake)}</small></div>
         <div className="bp-kpi"><span>Bank actual</span><b>{usd(m.bank)}</b><small>inicial + beneficio neto</small></div>
         <div className="bp-kpi"><span>Beneficio neto</span><b className={profit >= 0 ? 'ok' : 'ko'}>{usd(m.profit, true)}</b><small>{usd(m.staked)} apostados y liquidados</small></div>
-        <div className="bp-kpi"><span>Unidades netas</span><b className={profit >= 0 ? 'ok' : 'ko'}>{Number(m.units) > 0 ? '+' : ''}{m.units}U</b><small>1U = {usd(d.unit)}</small></div>
+        <div className="bp-kpi"><span>Unidades netas</span><b className={profit >= 0 ? 'ok' : 'ko'}>{Number(m.units) > 0 ? '+' : ''}{units(m.units)} U</b><small>1U = {usd(d.unit)}</small></div>
       </div>
 
       <h4 className="bp-sim-title">Métricas</h4>
       <div className="bp-kpis">
         <div className="bp-kpi"><span>Apuestas</span><b>{m.bets}</b><small>{m.settled} liquidadas</small></div>
-        <div className="bp-kpi"><span>Acierto</span><b style={{ color: 'var(--accent)' }}>{m.hit_rate == null ? '—' : `${m.hit_rate}%`}</b><small>{m.won} ganadas · {m.lost} perdidas</small></div>
-        <div className="bp-kpi"><span>ROI</span><b className={Number(m.roi ?? 0) >= 0 ? 'ok' : 'ko'}>{m.roi == null ? '—' : `${Number(m.roi) > 0 ? '+' : ''}${m.roi}%`}</b><small>beneficio / stakes liquidados</small></div>
+        <div className="bp-kpi"><span>Acierto</span><b style={{ color: 'var(--accent)' }}>{m.hit_rate == null ? 'Sin resultados' : `${m.hit_rate}%`}</b><small>{m.won} ganadas · {m.lost} perdidas</small></div>
+        <div className="bp-kpi"><span>ROI</span><b className={Number(m.roi ?? 0) >= 0 ? 'ok' : 'ko'}>{m.roi == null ? 'Sin resultados' : `${Number(m.roi) > 0 ? '+' : ''}${m.roi}%`}</b><small>beneficio / stakes liquidados</small></div>
         <div className="bp-kpi"><span>En curso</span><b style={{ color: 'var(--warn)' }}>{m.open + m.pending}</b><small>{m.open} apostadas · {m.pending} pendientes</small></div>
         <div className="bp-kpi"><span>No apostadas</span><b className="bp-muted">{m.no_bet}</b><small>no suman ni restan</small></div>
         <div className="bp-kpi"><span>Anuladas</span><b className="bp-muted">{m.void}</b><small>no suman ni restan</small></div>
@@ -69,6 +69,8 @@ export function SimulatedView({ answer }: { answer: SimAnswer | null }) {
     </div>
   );
 }
+
+const units = (v: string) => Number(v).toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 const STATUS_CLASS: Record<string, string> = { ACTIVADO: 'w', DESACTIVADO: 'd', 'CON ERROR DE CONEXIÓN': 'l' };
 

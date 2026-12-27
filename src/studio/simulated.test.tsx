@@ -47,7 +47,7 @@ describe('apuestas automáticas', () => {
 
   it('muestra bank, métricas y la cuota exacta tal como la guardó el servidor', () => {
     const html = renderToStaticMarkup(<SimulatedView answer={{ status: 'ok', data: summary(ops) }} />);
-    for (const text of ['USD 10.000,00', 'USD 10.065,00', '+USD 65,00', '+0.65U', '100.0%', '+65.00%', 'Casa no identificada',
+    for (const text of ['USD 10.000,00', 'USD 10.065,00', '+USD 65,00', '+0,65 U', '100.0%', '+65.00%', 'Casa no identificada',
       'Operaciones apostadas', 'Operaciones pendientes', 'Resultados liquidados', 'Oportunidades no apostadas', 'API-FOOTBALL LIVE — CASA NO IDENTIFICADA',
       '<b>1.65</b>', '<b>1.50</b>', 'gol antes de alcanzar la cuota mínima', '1-0']) expect(html).toContain(text);
     expect(html).not.toMatch(/Betano/);

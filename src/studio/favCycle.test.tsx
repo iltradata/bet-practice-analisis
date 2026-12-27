@@ -26,13 +26,12 @@ describe('ciclo del historial de favoritos', () => {
     expect(out).toContain('Sin resultados');
     expect(out).not.toMatch(/0,0 %|NaN/);
   });
-  it('después del reinicio: listas vacías, contadores en cero y el bank entero', () => {
+  it('después del reinicio: listas vacías, contadores en cero y el bank en 10.000', () => {
     const d = { enabled: true, source: 's', market: 'Over 0.5 HT', bank_start: '10000.00', stake: '100.00', unit: '100.00', min_odd: '1.50', settings: { poll_seconds: 30 }, activated_at: '2026-12-18T20:52:00Z',
-      cycle_started_at: '2026-12-26T22:00:00-05:00', evolution_start: '9053.30', operations: [], evolution: [], consumption: { today: 0, total: 0, by_endpoint: {}, last_call_at: null }, watcher: null,
-      metrics: { bets: 0, won: 0, lost: 0, open: 0, pending: 0, observing: 0, no_bet: 0, void: 0, settled: 0, hit_rate: null, roi: null, profit: '-946.70', bank: '9053.30', units: '-9.47', staked: '2000.00' } } as unknown as SimSummary;
+      cycle_started_at: '2026-12-26T22:00:00-05:00', operations: [], evolution: [], consumption: { today: 0, total: 0, by_endpoint: {}, last_call_at: null }, watcher: null,
+      metrics: { bets: 0, won: 0, lost: 0, open: 0, pending: 0, observing: 0, no_bet: 0, void: 0, settled: 0, hit_rate: null, roi: null, profit: '0.00', bank: '10000.00', units: '0.00', staked: '0.00' } } as unknown as SimSummary;
     const out = text(<SimulatedView answer={{ status: 'ok', data: d }} />);
-    expect(out).toContain('Bank actual USD 9.053,30');
-    expect(out).toContain('Saldo al empezar USD 9.053,30');
+    for (const t of ['Bank inicial USD 10.000,00', 'Bank actual USD 10.000,00', 'Beneficio neto USD 0,00', '0,00 U', 'Acierto Sin resultados', 'ROI Sin resultados', '26/12/2026']) expect(out).toContain(t);
     expect(out).toContain('desde el 26/12');
     for (const t of ['Operaciones apostadas', 'Operaciones pendientes', 'Resultados liquidados', 'Oportunidades no apostadas', 'En observación']) expect(out).toMatch(new RegExp(`${t} \\( ?0 ?\\)`));
     expect(out).not.toContain('Trazabilidad');

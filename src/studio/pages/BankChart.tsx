@@ -1,6 +1,6 @@
 // FAVORITOS → HISTORIAL → Apuestas automáticas: evolución del bankroll con las operaciones liquidadas que guardó el servidor.
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
-import { axisLabel, bankPoints, groupPoints, niceTicks, periodLabel, type BankPoint, type BankView } from '../bankCurve';
+import { axisLabel, bankPoints, groupPoints, niceTicks, periodLabel, startLabel, type BankPoint, type BankView } from '../bankCurve';
 import { usd, type SimSummary } from '../simulated';
 
 const VIEWS: [BankView, string][] = [['all', 'ACUMULADO'], ['day', 'DIARIO'], ['month', 'MENSUAL']];
@@ -11,8 +11,8 @@ export function BankChart({ data, initialView = 'all' }: { data: SimSummary; ini
   const [view, setView] = useState<BankView>(initialView);
   const all = useMemo(() => bankPoints(data), [data]);
   const points = useMemo(() => groupPoints(all, view), [all, view]);
-  const start = Number(data.evolution_start ?? data.bank_start); // después del reinicio, el saldo con el que empezó el ciclo
-  const label = data.evolution_start ? 'Saldo al empezar' : 'Bank inicial';
+  const start = Number(data.bank_start);
+  const from = data.cycle_started_at ? startLabel(data.cycle_started_at) : null;
   const bank = all.length ? all[all.length - 1].bank : start;
   const net = bank - start;
   return (
@@ -24,13 +24,13 @@ export function BankChart({ data, initialView = 'all' }: { data: SimSummary; ini
           {VIEWS.map(([id, label]) => <button type="button" key={id} className={`bp-pill xs ${view === id ? 'on' : ''}`} aria-pressed={view === id} onClick={() => setView(id)}>{label}</button>)}
         </div>
       </div>
-      <Plot key={view} label={label} start={start} points={points} view={view} />
+      <Plot key={view} from={from} start={start} points={points} view={view} />
       {!all.length && <p className="bp-note bp-bank-empty">Aún no hay apuestas liquidadas</p>}
     </div>
   );
 }
 
-function Plot({ label, start, points, view }: { label: string; start: number; points: BankPoint[]; view: BankView }) {
+function Plot({ from, start, points, view }: { /** Fecha de inicio del ciclo. */ from: string | null; start: number; points: BankPoint[]; view: BankView }) {
   const box = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(900);
   const [active, setActive] = useState<number | null>(null);
@@ -75,17 +75,19 @@ function Plot({ label, start, points, view }: { label: string; start: number; po
   return (
     <div className="bp-bank-plot" ref={box}>
       <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img" tabIndex={points.length ? 0 : undefined}
-        aria-label={points.length ? `Evolución del bankroll: de ${usd(start)} a ${usd(points[points.length - 1].bank)}. Flechas para recorrer los puntos.` : `${label} ${usd(start)}, sin apuestas liquidadas`}
+        aria-label={points.length ? `Evolución del bankroll: de ${usd(start)} a ${usd(points[points.length - 1].bank)}. Flechas para recorrer los puntos.` : `Bank inicial ${usd(start)}, sin apuestas liquidadas`}
         onPointerMove={near} onPointerDown={near} onPointerLeave={e => { if (e.pointerType === 'mouse') setActive(null); }}
         onFocus={e => { if (points.length && e.currentTarget.matches(':focus-visible')) setActive(a => a ?? points.length - 1); }} onBlur={() => setActive(null)} onKeyDown={keys}>
         <defs><linearGradient id={shade} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#2fcf6e" stopOpacity=".22" /><stop offset="1" stopColor="#2fcf6e" stopOpacity="0" /></linearGradient></defs>
         {ticks.map(t => <g key={t}><line className="grid" x1={pad.l} x2={w - pad.r} y1={y(t)} y2={y(t)} /><text className="tick" x={pad.l - 8} y={y(t) + 3.5} textAnchor="end">{short(t)}</text></g>)}
         {points.length > 0 && <path d={`M${curve.map(([a, b]) => `${a.toFixed(1)},${b.toFixed(1)}`).join('L')}L${x(points.length).toFixed(1)},${floor}L${pad.l},${floor}Z`} fill={`url(#${shade})`} />}
         <line className="ref" x1={pad.l} x2={w - pad.r} y1={y(start)} y2={y(start)} />
-        {!points.length && <text className="tick" x={pad.l + 8} y={y(start) - 7}>{label} {usd(start)}</text>}
+        {!points.length && <text className="tick" x={pad.l + 8} y={y(start) - 7}>Bank inicial {usd(start)}</text>}
+        {!points.length && <line className="seg flat" x1={pad.l} x2={w - pad.r} y1={y(start)} y2={y(start)} />}
+        {!points.length && from && <text className="tick" x={pad.l} y={floor + 16}>{from}</text>}
         {current && <line className="cross" x1={x(active! + 1)} x2={x(active! + 1)} y1={pad.t} y2={floor} />}
         {points.map((p, i) => <line key={p.key} className={`seg ${tone(p.net)}`} x1={curve[i][0]} y1={curve[i][1]} x2={curve[i + 1][0]} y2={curve[i + 1][1]} />)}
-        {points.length > 0 && <circle className="dot flat" cx={curve[0][0]} cy={curve[0][1]} r={3} />}
+        <circle className="dot flat" cx={curve[0][0]} cy={curve[0][1]} r={3}><title>{`${from ? `${from}: ` : ''}Bank inicial ${usd(start)}`}</title></circle>
         {points.map((p, i) => <circle key={p.key} className={`dot ${tone(p.net)}`} cx={curve[i + 1][0]} cy={curve[i + 1][1]} r={i === active ? r + 2 : r} />)}
         {points.map((p, i) => ((points.length - 1 - i) % every === 0) && (
           <text key={p.key} className="tick" textAnchor={i === points.length - 1 ? 'end' : 'middle'} x={i === points.length - 1 ? w - pad.r + 12 : x(i + 1)} y={floor + 16}>

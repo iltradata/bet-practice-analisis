@@ -42,8 +42,8 @@ export type SimSummary = {
   settings: { poll_seconds: number; live_bet_id: number; daily_cap: number; quota_reserve: number; max_odds_age_seconds: number };
   activated_at: string | null; operations: SimOperation[]; evolution: { fixture_id: number; settled_at: string; profit: string; bank: string }[];
   metrics: SimMetrics; consumption: { today: number; total: number; by_endpoint: Record<string, number>; last_call_at: string | null };
-  /** Desde el reinicio de FAVORITOS: operaciones, contadores y gráfico son de ese ciclo; bank, beneficio, unidades y apostado siguen completos. */
-  cycle_started_at?: string; evolution_start?: string;
+  /** Inicio del ciclo vigente: el bank arrancó ahí en `bank_start` y todo lo demás es posterior. */
+  cycle_started_at?: string;
   watcher: { at: string; watching: number; poll_seconds: number } | null;
   watcher_status?: SimWatcherStatus; alerts?: { pending: number; sent: number; ambiguous: number; failed: number };
 };

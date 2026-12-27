@@ -48,6 +48,9 @@ export const axisLabel = (p: BankPoint, view: BankView): [string, string?] =>
     : view === 'day' ? [numeric(p.at, { day: '2-digit', month: '2-digit' })]
       : [numeric(p.at, { day: '2-digit', month: '2-digit' }), part(p.at, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })];
 
+/** Fecha de la primera referencia del gráfico: el inicio del ciclo, con el bank inicial. */
+export const startLabel = (iso: string) => numeric(iso, { day: '2-digit', month: '2-digit', year: 'numeric' });
+
 export const periodLabel = (p: BankPoint, view: BankView) =>
   view === 'month' ? part(p.at, { month: 'long', year: 'numeric' })
     : view === 'day' ? numeric(p.at, { day: '2-digit', month: '2-digit', year: 'numeric' })

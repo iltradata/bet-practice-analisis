@@ -72,7 +72,8 @@ describe('evolución del bankroll', () => {
     for (const d of [data([]), data([['2026-12-18T15:00:00+00:00', 'PENDIENTE'], ['2026-12-18T15:00:00+00:00', 'ANULADA']])]) {
       const html = renderToStaticMarkup(<BankChart data={d} />);
       for (const t of ['Aún no hay apuestas liquidadas', 'Bank inicial USD 10.000,00', 'class="ref"']) expect(html).toContain(t);
-      expect(html).not.toMatch(/class="(seg|dot)/);
+      expect(html).not.toMatch(/class="(seg|dot) (up|down)/);
+      expect(html.match(/class="(seg|dot) flat"/g)).toHaveLength(2); // la línea estable y su punto de inicio
     }
   });
 
