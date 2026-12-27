@@ -101,7 +101,7 @@ $env:VITE_API_BASE_URL='http://localhost:8001'; npx vite --port 5174
 
 ## Ciclos de FAVORITOS
 
-Las cuentas con historial en el servidor ven **Activos** (hasta la liquidación) e **Historial** con dos ciclos: el actual, desde el 26/12/2026, y el anterior. El resto de las cuentas conserva Próximos / Historial. Las apuestas automáticas y su bank no dependen del ciclo.
+Las cuentas con historial en el servidor ven **Activos** (hasta la liquidación) e **Historial**, solo con lo registrado desde el último reinicio. El resto de las cuentas conserva Próximos / Historial. En Apuestas automáticas, las operaciones, métricas y el gráfico empiezan en ese momento; el bank conserva su saldo completo.
 
 ## RANKING HT
 

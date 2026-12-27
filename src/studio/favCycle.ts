@@ -1,4 +1,4 @@
-// Ciclos del historial de FAVORITOS. Los lleva el servidor (altas, liquidaciones y retiros); acá solo se leen y se muestran.
+// Historial de FAVORITOS del ciclo vigente (no hay otro). Lo lleva el servidor (altas, liquidaciones y retiros); acá solo se leen y se muestran.
 import { REAL_API_BASE } from '../realApi';
 import type { StudioFixture } from './data';
 
@@ -10,14 +10,13 @@ export type CycleItem = {
   fixture: StudioFixture | null; match: { home: string | null; away: string | null; competition: string | null; kickoff: string | null } | null;
 };
 export type CycleHistory = CycleCounts & { items: CycleItem[]; total: number };
-export type CycleId = 'actual' | 'anterior';
 
 export const parseCycle = (x: unknown): CycleCounts | null => {
   const c = x as Partial<CycleCounts> | null | undefined;
   return c && typeof c.id === 'string' && typeof c.settled === 'number' && typeof c.active === 'number' ? c as CycleCounts : null;
 };
-export async function loadCycle(cycle: CycleId): Promise<CycleHistory> {
-  const r = await fetch(`${REAL_API_BASE}/api/v1/betpractice/favorites/history?cycle=${cycle}`, { credentials: 'include', cache: 'no-store', signal: AbortSignal.timeout(10_000) });
+export async function loadCycle(): Promise<CycleHistory> {
+  const r = await fetch(`${REAL_API_BASE}/api/v1/betpractice/favorites/history`, { credentials: 'include', cache: 'no-store', signal: AbortSignal.timeout(10_000) });
   if (!r.ok) throw new Error(`Estado ${r.status}`);
   const b = await r.json() as CycleHistory;
   if (!parseCycle(b) || !Array.isArray(b.items)) throw new Error('Respuesta no válida');

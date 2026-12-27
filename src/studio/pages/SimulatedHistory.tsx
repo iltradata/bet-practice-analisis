@@ -36,7 +36,7 @@ export function SimulatedView({ answer }: { answer: SimAnswer | null }) {
       <div className="bp-sim-head">
         <span className="bp-muted">{d.market} · {SOURCE_LABEL} · entrada con cuota ≥ {d.min_odd}, 0-0 y primer tiempo · stake fijo {usd(d.stake)} (1U)</span>
       </div>
-      {d.activated_at && <p className="bp-note">Activado el {dateTime(d.activated_at)}. Solo cuentan los favoritos agregados desde entonces. La entrada es la primera observación válida del servidor (consulta cada {d.settings.poll_seconds} s), no un registro instantáneo. Simulación: no hay apuestas reales.</p>}
+      {d.activated_at && <p className="bp-note">{d.cycle_started_at ? <>Operaciones y métricas desde el {dateTime(d.cycle_started_at)}. El bank conserva su saldo completo.</> : <>Activado el {dateTime(d.activated_at)}. Solo cuentan los favoritos agregados desde entonces.</>} La entrada es la primera observación válida del servidor (consulta cada {d.settings.poll_seconds} s), no un registro instantáneo. Simulación: no hay apuestas reales.</p>}
 
       <h4 className="bp-sim-title">Bank</h4>
       <div className="bp-kpis">
@@ -55,7 +55,7 @@ export function SimulatedView({ answer }: { answer: SimAnswer | null }) {
         <div className="bp-kpi"><span>No apostadas</span><b className="bp-muted">{m.no_bet}</b><small>no suman ni restan</small></div>
         <div className="bp-kpi"><span>Anuladas</span><b className="bp-muted">{m.void}</b><small>no suman ni restan</small></div>
         <div className="bp-kpi"><span>En observación</span><b>{m.observing}</b><small>esperando cuota ≥ {d.min_odd}</small></div>
-        <div className="bp-kpi"><span>Consultas del módulo</span><b>{d.consumption.today}</b><small>hoy · {d.consumption.total} en total</small></div>
+        <div className="bp-kpi"><span>Consultas del módulo</span><b>{d.consumption.today}</b><small>hoy · {d.consumption.total} {d.cycle_started_at ? 'en el ciclo' : 'en total'}</small></div>
       </div>
 
       <BankChart data={d} />

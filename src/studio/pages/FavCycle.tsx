@@ -1,22 +1,17 @@
-// Panel del ciclo de FAVORITOS: cuentas del ciclo elegido y lo archivado que no conserva todos sus datos.
-import { hitRate, type CycleCounts, type CycleId, type CycleItem } from '../favCycle';
+// FAVORITOS → HISTORIAL: cuentas del ciclo vigente y lo archivado que no conserva todos sus datos.
+import { hitRate, type CycleCounts, type CycleItem } from '../favCycle';
 import { hour, shortDate } from '../ui';
 
-const day = (iso: string) => new Date(iso).toLocaleDateString('es-CO', { timeZone: 'America/Bogota', day: '2-digit', month: '2-digit', year: 'numeric' });
-export function CyclePanel({ counts, current, view, onView }: { /** Ciclo en pantalla; null mientras carga. */ counts: CycleCounts | null; current: CycleCounts; view: CycleId; onView: (v: CycleId) => void }) {
-  const since = current.starts_at ? day(current.starts_at) : '';
-  const facts: [string, string | number, string][] = counts ? [
-    ['Agregados', counts.added, 'en este ciclo'], ['Liquidados', counts.settled, counts.void ? `${counts.void} anulados` : 'con cierre definitivo'],
+const since = (iso: string) => new Date(iso).toLocaleString('es-CO', { timeZone: 'America/Bogota', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+export function CyclePanel({ counts }: { counts: CycleCounts }) {
+  const facts: [string, string | number, string][] = [
+    ['Agregados', counts.added, 'en total'], ['Liquidados', counts.settled, `${counts.void} anulados`],
     ['Gol en el 1T', hitRate(counts), `${counts.with_goal} con gol · ${counts.without_goal} sin gol`], ['Siguen activos', counts.active, `${counts.removed} quitados a mano`],
-  ] : [];
+  ];
   return (
-    <section className="bp-cycle" aria-label="Ciclo del historial">
-      <div className="bp-row" style={{ flexWrap: 'wrap', marginBottom: 10 }}>
-        <button type="button" className={`bp-pill sm ${view === 'actual' ? 'on' : ''}`} aria-pressed={view === 'actual'} onClick={() => onView('actual')}>Ciclo actual, desde el {since}</button>
-        <button type="button" className={`bp-pill sm ${view === 'anterior' ? 'on' : ''}`} aria-pressed={view === 'anterior'} onClick={() => onView('anterior')}>Ciclo anterior</button>
-      </div>
-      {counts ? <div className="bp-kpis">{facts.map(([k, v, s]) => <div className="bp-kpi" key={k}><span>{k}</span><b>{v}</b><small>{s}</small></div>)}</div> : <p className="bp-note" role="status">Cargando el ciclo…</p>}
-      <p className="bp-note">Cada favorito cuenta en el ciclo de su fecha de alta. Las apuestas automáticas y su bank no se reinician.</p>
+    <section className="bp-cycle" aria-label="Resumen de favoritos">
+      <div className="bp-kpis">{facts.map(([k, v, s]) => <div className="bp-kpi" key={k}><span>{k}</span><b>{v}</b><small>{s}</small></div>)}</div>
+      {counts.starts_at && <p className="bp-note">Favoritos desde el {since(counts.starts_at)} (Colombia).</p>}
     </section>
   );
 }

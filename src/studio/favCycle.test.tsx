@@ -7,6 +7,8 @@ import { ArchivedList, CyclePanel } from './pages/FavCycle';
 import { favAnalysis, rowFor } from './pages/FavTable';
 import { emptyRow, type FavOrigin } from './favorites';
 import type { StudioFixture } from './data';
+import { SimulatedView } from './pages/SimulatedHistory';
+import type { SimSummary } from './simulated';
 
 const fx = (id: number, odd: number | null = null): StudioFixture => ({ id, date: '2026-12-27T15:00:00Z', status: { short: 'NS', long: '', elapsed: null }, competition: 'Liga', country: null, country_code: null, round: null,
   home_team: { id: 1, name: 'Uno', logo: null }, away_team: { id: 2, name: 'Dos', logo: null }, goals: { home: null, away: null }, pick: { marketId: 'ht_over05', odd, bookmaker: null, strategy: 'X', savedAt: '2026-12-26T12:00:00Z' } });
@@ -18,11 +20,22 @@ const text = (e: JSX.Element) => renderToStaticMarkup(e).replace(/<[^>]+>/g, ' '
 describe('ciclo del historial de favoritos', () => {
   it('empieza en cero, desde el 26/12/2026 de Colombia y sin inventar un 0 %', () => {
     const c = counts();
-    const out = text(<CyclePanel counts={c} current={c} view="actual" onView={() => {}} />);
-    expect(out).toContain('Ciclo actual, desde el 26/12/2026');
+    const out = text(<CyclePanel counts={c} />);
+    expect(out).toContain('desde el 26/12/2026');
+    expect(out).not.toMatch(/anterior/i);
     expect(out).toContain('Sin resultados');
     expect(out).not.toMatch(/0,0 %|NaN/);
-    expect(out).toContain('no se reinician');
+  });
+  it('después del reinicio: listas vacías, contadores en cero y el bank entero', () => {
+    const d = { enabled: true, source: 's', market: 'Over 0.5 HT', bank_start: '10000.00', stake: '100.00', unit: '100.00', min_odd: '1.50', settings: { poll_seconds: 30 }, activated_at: '2026-12-18T20:52:00Z',
+      cycle_started_at: '2026-12-26T22:00:00-05:00', evolution_start: '9053.30', operations: [], evolution: [], consumption: { today: 0, total: 0, by_endpoint: {}, last_call_at: null }, watcher: null,
+      metrics: { bets: 0, won: 0, lost: 0, open: 0, pending: 0, observing: 0, no_bet: 0, void: 0, settled: 0, hit_rate: null, roi: null, profit: '-946.70', bank: '9053.30', units: '-9.47', staked: '2000.00' } } as unknown as SimSummary;
+    const out = text(<SimulatedView answer={{ status: 'ok', data: d }} />);
+    expect(out).toContain('Bank actual USD 9.053,30');
+    expect(out).toContain('Saldo al empezar USD 9.053,30');
+    expect(out).toContain('desde el 26/12');
+    for (const t of ['Operaciones apostadas', 'Operaciones pendientes', 'Resultados liquidados', 'Oportunidades no apostadas', 'En observación']) expect(out).toMatch(new RegExp(`${t} \\( ?0 ?\\)`));
+    expect(out).not.toContain('Trazabilidad');
   });
   it('calcula el acierto solo con los que tienen resultado', () => {
     expect(hitRate(counts({ settled: 4, results: 3, with_goal: 2, without_goal: 1, void: 1 }))).toBe('66,7 %');

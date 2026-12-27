@@ -12,7 +12,7 @@ import { dateKey, go, odd } from '../ui';
 import { FavTable } from './FavTable';
 import { SimulatedHistory } from './SimulatedHistory';
 import { historyMode, loadSimulated } from '../simulated';
-import { isCopied, loadCycle, otherItems, outcomeOf, settledFixtures, type CycleHistory, type CycleId } from '../favCycle';
+import { isCopied, loadCycle, otherItems, outcomeOf, settledFixtures, type CycleHistory } from '../favCycle';
 import { ArchivedList, CyclePanel } from './FavCycle';
 import { favoritesFor, forgetFavorites, keepFavorites, type FavReturn, type FavRow } from '../tableReturn';
 import { AnalyzeDialog, historyKeys, useLeagueKinds, widest, type AnalyzeOptions } from './PrePartido';
@@ -96,16 +96,16 @@ export function Favorites({ vip = false }: { vip?: boolean } = {}) {
   const items = useMemo(() => favFixtures.map(evaluate), [favFixtures]);
   // Cuentas con ciclos en el servidor: un favorito sigue activo hasta su liquidación y el historial sale del archivo.
   const cycle = vip ? null : favCycle;
-  const [cycleView, setCycleView] = useState<CycleId>('actual');
-  const [archive, setArchive] = useState<{ view: CycleId; data: CycleHistory | null; error: boolean } | null>(null);
-  const archiveKey = cycle && tab === 'hist' ? `${cycleView}|${cycle.settled}|${cycle.removed}|${cycle.active}` : '';
+  const [archive, setArchive] = useState<{ id: string; data: CycleHistory | null } | null>(null);
+  const archiveKey = cycle && tab === 'hist' ? `${cycle.id}|${cycle.settled}|${cycle.removed}|${cycle.active}` : '';
   useEffect(() => {
     if (!archiveKey) return;
     let alive = true;
-    loadCycle(cycleView).then(data => { if (alive) setArchive({ view: cycleView, data, error: false }); }).catch(() => { if (alive) setArchive({ view: cycleView, data: null, error: true }); });
+    const id = archiveKey.split('|')[0];
+    loadCycle().then(data => { if (alive) setArchive({ id, data }); }).catch(() => { if (alive) setArchive({ id, data: null }); });
     return () => { alive = false; };
-  }, [archiveKey, cycleView]);
-  const shownCycle = archive?.view === cycleView ? archive.data : null;
+  }, [archiveKey]);
+  const shownCycle = cycle && archive?.id === cycle.id ? archive.data : null;
   const settled = useMemo(() => (shownCycle ? settledFixtures(shownCycle).map(({ item, f }): Item => {
     const outcome = outcomeOf(item);
     return { f, outcome, half: item.half, strategies: strategiesOf(f), units: outcome === 'won' ? (f.pick?.odd ?? 1) - 1 : outcome === 'lost' ? -1 : 0 };
@@ -113,7 +113,7 @@ export function Favorites({ vip = false }: { vip?: boolean } = {}) {
   const ended = (i: Item) => i.outcome !== 'pending' || statusKind(i.f.status.short) === 'finished';
   const ownEnded = cycle?.own_ends_on_finish ? items.filter(i => !isCopied(i.f) && ended(i)) : [];
   const next = items.filter(i => cycle ? !ownEnded.includes(i) : (i.outcome === 'pending' && statusKind(i.f.status.short) !== 'finished')).sort((a, b) => Date.parse(a.f.date) - Date.parse(b.f.date));
-  const history = cycle ? (cycleView === 'actual' ? [...settled, ...ownEnded] : settled) : items.filter(i => i.outcome !== 'pending' || statusKind(i.f.status.short) === 'finished');
+  const history = cycle ? [...settled, ...ownEnded] : items.filter(i => i.outcome !== 'pending' || statusKind(i.f.status.short) === 'finished');
 
   /** ACTUALIZAR no consulta por sí solo: muestra qué hay guardado, a cuántos partidos afecta cada opción y cuánto costaría. */
   async function openUpdate() {
@@ -214,9 +214,9 @@ export function Favorites({ vip = false }: { vip?: boolean } = {}) {
         <FavTable items={next.map(i => i.f)} version={version} back={returning.current} onReturned={returned} onLeave={leave} />
       ) : <p className="bp-note" style={{ textAlign: 'center', marginTop: 30 }}>No tenés partidos guardados por jugarse. En <b>Pre partido</b> tocá la estrella ☆ de un partido para guardarlo acá. {cycle ? 'Cuando se liquidan pasan' : 'Cuando terminan pasan'} al <b>Historial</b>.</p>)}
 
-      {tab === 'hist' && cycle && <CyclePanel counts={shownCycle} current={cycle} view={cycleView} onView={setCycleView} />}
-      {tab === 'hist' && ownEnded.length > 0 && cycleView === 'actual' && <p className="bp-note">Tus favoritos propios ya terminados ({ownEnded.length}) están en la lista de abajo; el recuadro solo cuenta como liquidados los compartidos.</p>}
-      {tab === 'hist' && cycle && archive?.view === cycleView && archive.error && <p className="bp-note" role="alert">No se pudo leer este ciclo. Se vuelve a intentar al cambiar de ciclo o de pestaña.</p>}
+      {tab === 'hist' && cycle && <CyclePanel counts={cycle} />}
+      {tab === 'hist' && ownEnded.length > 0 && <p className="bp-note">Tus favoritos propios ya terminados ({ownEnded.length}) están en la lista de abajo; el recuadro solo cuenta como liquidados los compartidos.</p>}
+      {tab === 'hist' && cycle && archive?.id === cycle.id && !archive.data && <p className="bp-note" role="alert">No se pudo leer la lista de liquidados. Se vuelve a intentar al cambiar de pestaña.</p>}
       {tab === 'hist' && hist.tabs && (
         <div className="bp-row" style={{ flexWrap: 'wrap', marginBottom: 10 }}>
           <button type="button" className={`bp-pill sm ${histView === 'auto' ? 'on' : ''}`} onClick={() => setHistView('auto')}>Apuestas automáticas</button>
