@@ -103,9 +103,9 @@ $env:VITE_API_BASE_URL='http://localhost:8001'; npx vite --port 5174
 
 Las cuentas con historial en el servidor ven **Activos** (hasta la liquidación) e **Historial**, solo con lo registrado desde el último reinicio. El resto de las cuentas conserva Próximos / Historial. En Apuestas automáticas, el bank (USD 10.000), las operaciones, las métricas y el gráfico empiezan en ese momento.
 
-## RADAR DE CUOTAS (beta)
+## RADAR DE CUOTAS
 
-Pestaña solo para las cuentas propietarias (`RESTRICTED` en `src/studio/StudioApp.tsx`); el servidor responde 403 al resto. Módulo en `src/radar/`, con estilos `.rq-…`. Nunca habla con un proveedor: muestra lo que calculó el servidor, y cada botón dice cuántas solicitudes gasta. Las señales de mercados de partido y las de jugadores van separadas. Una «Candidata experimental» no es una apuesta recomendada.
+Pestaña solo para las cuentas propietarias (`RESTRICTED` en `src/studio/StudioApp.tsx`); el servidor responde 403 al resto. La pestaña (`src/radarIntegrado/`) muestra RADAR PERSONAL dentro de un marco: tiene su propio servidor, sus datos y su ingreso, y esta página no recibe claves, sesiones ni cuotas. El marco avisa que cargó con un único mensaje, del que se comprueban origen, ventana y contenido. Al cambiar de pestaña queda oculto y conserva su estado. `src/radar/` es la versión beta anterior, que ya no se muestra. Las señales de mercados de partido y las de jugadores van separadas. Una «Candidata experimental» no es una apuesta recomendada.
 
 ## RANKING HT
 

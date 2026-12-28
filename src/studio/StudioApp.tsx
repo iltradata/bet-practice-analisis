@@ -25,7 +25,7 @@ const MyBets = lazy(() => import('./pages/MyBets').then(m => ({ default: m.MyBet
 const Profile = lazy(() => import('./pages/Profile').then(m => ({ default: m.Profile })));
 const Trends = lazy(() => import('../tendencias/Tendencias').then(m => ({ default: m.Tendencias })));
 const Ranking = lazy(() => import('../ranking/Ranking').then(m => ({ default: m.Ranking })));
-const Radar = lazy(() => import('../radar/Radar').then(m => ({ default: m.Radar })));
+const RadarIntegrado = lazy(() => import('../radarIntegrado/RadarIntegrado').then(m => ({ default: m.RadarIntegrado })));
 const SettingsPage = lazy(() => import('./pages/Settings').then(m => ({ default: m.SettingsPage })));
 const BetPracticeAdmin = lazy(() => import('../access/BetPracticeAdmin').then(m => ({ default: m.BetPracticeAdmin })));
 
@@ -42,7 +42,7 @@ export const NAV = [
 // Fuera de la navegación pero conservadas (sus datos —apuestas, favoritos, registros— no se borran): siguen abriendo por enlace.
 // «favoritos-vip»: fuera de la navegación; sus datos (marca ♛) se conservan y la ruta sigue abriendo.
 const OTHER_PAGES = ['backtesting', 'favoritos-vip', 'configuracion', 'cuota-real', 'accesos', 'en-vivo', 'mis-partidos', 'explorar', 'dashboard', 'demo', 'propietario'];
-/** Solo para los correos que autoriza el backend; «radar» está en beta y sin permiso para mostrar cuotas de terceros; «cuota-real» edita los mismos perfiles que PERFIL y se abre desde AJUSTES. */
+/** Solo para los correos que autoriza el backend; «radar» muestra RADAR PERSONAL, que además pide su propia clave; «cuota-real» edita los mismos perfiles que PERFIL y se abre desde AJUSTES. */
 export const RESTRICTED = ['configuracion', 'perfil', 'cuota-real', 'radar'];
 export const navFor = (canConfigure: boolean) => NAV.filter(n => canConfigure || !RESTRICTED.includes(n.id));
 /** Lo único que existe para una cuenta que no es propietaria. Es una lista de permitidas: una página nueva queda cerrada hasta agregarla acá.
@@ -84,6 +84,8 @@ export function Shell({ access, apiBase }: { access: AccessContext; apiBase: str
   const nav = navFor(canConfigure);
   useEffect(() => { if (page !== route.page) window.location.replace(`#/${page}`); }, [page, route.page]);
   useEffect(() => { document.title = titleFor(page); }, [page]);
+  const [radarOpen, setRadarOpen] = useState(page === 'radar'); // recién se carga la primera vez que se abre la pestaña
+  if (page === 'radar' && !radarOpen) setRadarOpen(true);
 
   // Usar BET PRACTICE no alcanza para administrar: lo decide el backend.
   const canManage = canManageOf(access.me);
@@ -123,13 +125,14 @@ export function Shell({ access, apiBase }: { access: AccessContext; apiBase: str
             {page === 'favoritos-vip' && <Favorites vip />}
             {page === 'ranking' && <Ranking route={route} />}
             {page === 'tendencias' && <Trends route={route} />}
-            {page === 'radar' && <Restricted key={page} need="canConfigure" apiBase={apiBase}><Radar route={route} /></Restricted>}
             {page === 'mis-partidos' && <div className="bp-page"><MyBets /></div>}
             {page === 'perfil' && <Restricted key={page} need="canConfigure" apiBase={apiBase}><Profile /></Restricted>}
             {page === 'configuracion' && <Restricted key={page} need="canConfigure" apiBase={apiBase}><div className="bp-page"><SettingsPage /></div></Restricted>}
             {page === 'accesos' && <Restricted key={page} need="canManage" apiBase={apiBase}><div className="bp-page st-admin-wrap"><BetPracticeAdmin apiBase={apiBase} /></div></Restricted>}
           </Suspense></PageBoundary>
         )}
+        {/* Fuera del bloque anterior a propósito: al cambiar de pestaña queda oculto, no se descarta. */}
+        {ready && canConfigure && radarOpen && <PageBoundary><Suspense fallback={page === 'radar' ? <Loading /> : null}><Restricted need="canConfigure" apiBase={apiBase}><RadarIntegrado shown={page === 'radar'} /></Restricted></Suspense></PageBoundary>}
       </main>
       {toast && <div className={`st-toast ${toast.kind}`} role="status">{toast.message}</div>}
     </div></CanConfigure.Provider>

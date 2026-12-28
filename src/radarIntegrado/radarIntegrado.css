@@ -1,0 +1,13 @@
+/* RADAR ocupa el alto que deja la barra superior y es lo único que se desplaza: nunca hay dos barras de desplazamiento. */
+.studio:has(.ri:not([hidden])){height:100vh;height:100dvh;overflow:hidden}
+.studio:has(.ri:not([hidden])) .st-main{min-height:0;display:flex}
+.ri{position:relative;flex:1;min-width:0;display:flex;background:#000}
+.ri[hidden]{display:none}
+.ri iframe{flex:1;width:100%;height:100%;border:0;background:#000;color-scheme:dark}
+.ri iframe.ri-off{visibility:hidden}
+.ri-note{position:absolute;inset:0;z-index:1;margin:0;padding:24px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;font-size:14px;color:#d4d4d4}
+.ri-note p{margin:0;max-width:420px;line-height:1.5}
+.ri-note i{width:26px;height:26px;border:3px solid #2a2a2a;border-top-color:#f97316;border-radius:50%;animation:ri-turn 1s linear infinite}
+.ri-note button{padding:10px 18px;font:inherit;font-weight:700;color:#111;background:#f97316;border:0;border-radius:8px;cursor:pointer}
+@keyframes ri-turn{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.ri-note i{animation:none}}

@@ -47,7 +47,9 @@ describe('AJUSTES y PERFIL', () => {
       const html = renderToStaticMarkup(<StudioProvider><Restricted need={need} apiBase="https://back.test"><p>CONTENIDO PRIVADO</p></Restricted></StudioProvider>);
       expect(html).not.toContain('CONTENIDO PRIVADO');
     }
-    for (const page of [...RESTRICTED, 'accesos']) expect(appSource).toContain(`page === '${page}' && <Restricted`);
+    for (const page of [...RESTRICTED.filter(p => p !== 'radar'), 'accesos']) expect(appSource).toContain(`page === '${page}' && <Restricted`);
+    // RADAR sigue montado al cambiar de pestaña, con el mismo permiso y la misma verificación.
+    expect(appSource).toMatch(/canConfigure && radarOpen && <PageBoundary>.*<Restricted need="canConfigure" apiBase=\{apiBase\}><RadarIntegrado /);
   });
 });
 
