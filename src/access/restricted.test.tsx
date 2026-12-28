@@ -48,7 +48,7 @@ describe('AJUSTES y PERFIL', () => {
       expect(html).not.toContain('CONTENIDO PRIVADO');
     }
     for (const page of [...RESTRICTED, 'accesos']) expect(appSource).toContain(`page === '${page}' && <Restricted`);
-    // RADAR es de solo lectura para todos y sigue montado al cambiar de pestaña; administrar pide su propia clave.
+    // RADAR sigue montado al cambiar de pestaña. Cada persona entra ahí con su propia cuenta de RADAR.
     expect(appSource).toMatch(/ready && radarOpen && <PageBoundary>.*<RadarIntegrado /);
   });
 });
