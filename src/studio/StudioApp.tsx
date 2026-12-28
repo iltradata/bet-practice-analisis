@@ -46,7 +46,7 @@ const OTHER_PAGES = ['backtesting', 'favoritos-vip', 'configuracion', 'cuota-rea
 export const RESTRICTED = ['configuracion', 'perfil', 'cuota-real'];
 export const navFor = (canConfigure: boolean) => NAV.filter(n => canConfigure || !RESTRICTED.includes(n.id));
 /** Lo único que existe para una cuenta que no es propietaria. Es una lista de permitidas: una página nueva queda cerrada hasta agregarla acá.
- * «explorar» no está en la navegación: la abre «Ver liga» desde FAVORITOS. «radar» no muestra nada por sí sola: su propio servidor pide una cuenta de RADAR y decide qué ve cada una. */
+ * «explorar» no está en la navegación: la abre «Ver liga» desde FAVORITOS. «radar» usa esta misma sesión: todas las cuentas la leen y su servidor deja analizar y actualizar solo al propietario. */
 export const COMMON_PAGES = ['prepartido', 'ranking', 'tendencias', 'radar', 'favoritos', 'explorar'];
 const canManageOf = (me: Me) => me.is_admin || me.can_manage === true;
 
