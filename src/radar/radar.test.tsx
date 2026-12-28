@@ -32,7 +32,7 @@ describe('integración', () => {
   it('el resto de la aplicación solo lo conoce por la navegación', () => {
     const users = (path: RegExp) => Object.entries(others).filter(([, s]) => path.test(s)).map(([f]) => f);
     expect(users(/\/radar\//)).toEqual([]); // la beta: la pestaña muestra ahora RADAR PERSONAL
-    expect(users(/radarIntegrado\//)).toEqual(['../studio/StudioApp.tsx']);
+    expect(users(/radarIntegrado\//)).toEqual(['../main.tsx', '../studio/StudioApp.tsx']);
   });
   it('solo consulta al servidor propio, no guarda nada y no usa cálculos de otras pestañas', () => {
     const files = Object.entries(sources).filter(([f]) => f !== './testData.ts'), app = files.map(([, s]) => s).join('\n');

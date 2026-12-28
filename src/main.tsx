@@ -4,6 +4,7 @@ import { AccessGate } from './access/AccessGate';
 import { isOwnerSession } from './access/accessApi';
 import { REAL_API_BASE } from './realApi';
 import StudioApp from './studio/StudioApp';
+import { VisitanteRadar, isRadar } from './radarIntegrado/VisitanteRadar';
 import './access/access.css';
 import './studio/gate-theme.css';
 
@@ -13,6 +14,7 @@ const LegacyApp = lazy(async () => {
   return import('./App');
 });
 
+const VISITOR = { shows: isRadar, screen: <VisitanteRadar /> };
 const isDemo = () => window.location.hash.startsWith('#/demo');
 
 function Root() {
@@ -23,7 +25,7 @@ function Root() {
     return () => window.removeEventListener('hashchange', on);
   }, []);
   return (
-    <AccessGate apiBase={REAL_API_BASE}>
+    <AccessGate apiBase={REAL_API_BASE} visitor={VISITOR}>
       {access => (demo && isOwnerSession(access.me) // incluye Perfil y accesos: solo propietarios
         ? <Suspense fallback={null}><LegacyApp access={access} /></Suspense>
         : <StudioApp access={access} apiBase={REAL_API_BASE} />)}

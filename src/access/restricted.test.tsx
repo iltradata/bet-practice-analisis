@@ -20,7 +20,7 @@ const server = (mail: unknown, main: unknown = none) =>
 describe('AJUSTES y PERFIL', () => {
   it('la navegación los quita por completo y conserva el resto', () => {
     expect(navFor(true)).toEqual([...NAV]);
-    expect(navFor(false).map(n => n.id)).toEqual(['prepartido', 'ranking', 'tendencias', 'favoritos']);
+    expect(navFor(false).map(n => n.id)).toEqual(['prepartido', 'ranking', 'tendencias', 'radar', 'favoritos']);
   });
   it('el permiso sale solo de la respuesta del servidor para la sesión de correo', async () => {
     const api = createAccessApi('https://back.test');
@@ -47,9 +47,9 @@ describe('AJUSTES y PERFIL', () => {
       const html = renderToStaticMarkup(<StudioProvider><Restricted need={need} apiBase="https://back.test"><p>CONTENIDO PRIVADO</p></Restricted></StudioProvider>);
       expect(html).not.toContain('CONTENIDO PRIVADO');
     }
-    for (const page of [...RESTRICTED.filter(p => p !== 'radar'), 'accesos']) expect(appSource).toContain(`page === '${page}' && <Restricted`);
-    // RADAR sigue montado al cambiar de pestaña, con el mismo permiso y la misma verificación.
-    expect(appSource).toMatch(/canConfigure && radarOpen && <PageBoundary>.*<Restricted need="canConfigure" apiBase=\{apiBase\}><RadarIntegrado /);
+    for (const page of [...RESTRICTED, 'accesos']) expect(appSource).toContain(`page === '${page}' && <Restricted`);
+    // RADAR es de solo lectura para todos y sigue montado al cambiar de pestaña; administrar pide su propia clave.
+    expect(appSource).toMatch(/ready && radarOpen && <PageBoundary>.*<RadarIntegrado /);
   });
 });
 
@@ -58,7 +58,7 @@ const HOTMAIL = account('duenio_0925@hotmail.com', { can_manage: true, can_confi
 const GMAIL = account('duenio0925@gmail.com', { can_manage: true, can_configure: true });
 const COMMON = account('comun@example.com');
 const NOBODY = account(null, { authenticated: false });
-const PRIVATE = ['radar', 'configuracion', 'perfil', 'accesos'];
+const PRIVATE = ['configuracion', 'perfil', 'accesos'];
 const screen = (me: Me, hash: string) => {
   vi.stubGlobal('window', { location: { hash } });
   return renderToStaticMarkup(<StudioProvider><Shell access={{ me, logout: async () => {}, refresh: async () => {} }} apiBase="https://back.test" /></StudioProvider>);
@@ -68,17 +68,17 @@ const tabs = (html: string) => [...html.matchAll(/class="bp-pill[^"]*"[^>]*>([^<
 describe('qué ve cada cuenta', () => {
   it.each([['Hotmail', HOTMAIL], ['Gmail', GMAIL]])('propietario %s: todas las pestañas y páginas', (_, me) => {
     expect(tabs(screen(me, '#/prepartido'))).toEqual(['1 GOL PRIMER TIEMPO', 'RANKING HT', 'TENDENCIAS DE LOS EQUIPOS', 'RADAR DE CUOTAS', 'FAVORITOS', 'AJUSTES', 'PERFIL', 'ACCESOS']);
-    for (const page of ['prepartido', 'ranking', 'tendencias', 'favoritos', ...PRIVATE, 'cuota-real', 'explorar', 'backtesting']) expect(pageFor(page, me)).toBe(page);
+    for (const page of ['prepartido', 'ranking', 'tendencias', 'radar', 'favoritos', ...PRIVATE, 'cuota-real', 'explorar', 'backtesting']) expect(pageFor(page, me)).toBe(page);
   });
-  it('cuenta común: solo las cuatro deportivas, en cualquier dirección y sin rastro del resto', () => {
+  it('cuenta común: solo las cinco deportivas, en cualquier dirección y sin rastro del resto', () => {
     for (const hash of ['', '#/tendencias', '#/favoritos', '#/configuracion', '#/perfil', '#/accesos', '#/radar', '#/radar/partido', '#/propietario', '#/demo']) {
       const html = screen(COMMON, hash);
-      expect(tabs(html)).toEqual(['1 GOL PRIMER TIEMPO', 'RANKING HT', 'TENDENCIAS DE LOS EQUIPOS', 'FAVORITOS']);
-      expect(html).not.toMatch(/ajustes|perfil|accesos|configuracion|propietario|administra|radar/i);
+      expect(tabs(html)).toEqual(['1 GOL PRIMER TIEMPO', 'RANKING HT', 'TENDENCIAS DE LOS EQUIPOS', 'RADAR DE CUOTAS', 'FAVORITOS']);
+      expect(html).not.toMatch(/ajustes|perfil|accesos|configuracion|propietario|administra/i);
     }
   });
   it('cuenta común: una dirección privada, conservada o desconocida lleva a 1 GOL', () => {
-    for (const page of ['prepartido', 'ranking', 'tendencias', 'favoritos', 'explorar']) expect(pageFor(page, COMMON)).toBe(page);
+    for (const page of ['prepartido', 'ranking', 'tendencias', 'radar', 'favoritos', 'explorar']) expect(pageFor(page, COMMON)).toBe(page);
     for (const page of [...PRIVATE, 'cuota-real', 'demo', 'propietario', 'dashboard', 'backtesting', 'en-vivo', 'mis-partidos', 'favoritos-vip', 'x']) expect(pageFor(page, COMMON), page).toBe('prepartido');
     expect(mainSource).toContain('demo && isOwnerSession(access.me)');
   });
@@ -89,7 +89,7 @@ describe('qué ve cada cuenta', () => {
   });
   it('la credencial con la sesión administrativa vencida ya no muestra ACCESOS', () => {
     const expired = account(null, { owner: true });
-    expect(tabs(screen(expired, '#/prepartido'))).toEqual(['1 GOL PRIMER TIEMPO', 'RANKING HT', 'TENDENCIAS DE LOS EQUIPOS', 'FAVORITOS']);
+    expect(tabs(screen(expired, '#/prepartido'))).toEqual(['1 GOL PRIMER TIEMPO', 'RANKING HT', 'TENDENCIAS DE LOS EQUIPOS', 'RADAR DE CUOTAS', 'FAVORITOS']);
     for (const page of PRIVATE) expect(pageFor(page, expired)).toBe('prepartido');
   });
 });

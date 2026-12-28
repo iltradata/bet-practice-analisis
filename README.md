@@ -105,7 +105,7 @@ Las cuentas con historial en el servidor ven **Activos** (hasta la liquidación)
 
 ## RADAR DE CUOTAS
 
-Pestaña solo para las cuentas propietarias (`RESTRICTED` en `src/studio/StudioApp.tsx`); el servidor responde 403 al resto. La pestaña (`src/radarIntegrado/`) muestra RADAR PERSONAL dentro de un marco: tiene su propio servidor, sus datos y su ingreso, y esta página no recibe claves, sesiones ni cuotas. El marco avisa que cargó con un único mensaje, del que se comprueban origen, ventana y contenido. Al cambiar de pestaña queda oculto y conserva su estado. `src/radar/` es la versión beta anterior, que ya no se muestra. Las señales de mercados de partido y las de jugadores van separadas. Una «Candidata experimental» no es una apuesta recomendada.
+Pestaña visible para cualquier visitante, también sin ingresar (`#/radar`, `VisitanteRadar.tsx`); las demás secciones siguen pidiendo ingreso. La pestaña (`src/radarIntegrado/`) muestra RADAR dentro de un marco, con su propio servidor. Sin clave, ese servidor entrega solo una lectura pública de cuotas ya guardadas; analizar, actualizar y ver saldos exige la clave del administrador y se comprueba en el servidor. El ingreso del administrador está dentro del marco, y esta página no recibe claves, sesiones ni cuotas. El marco avisa que cargó con un único mensaje, del que se comprueban origen, ventana y contenido. Al cambiar de pestaña queda oculto y conserva su estado. `src/radar/` es la versión beta anterior, que ya no se muestra. Las señales de mercados de partido y las de jugadores van separadas. Una «Candidata experimental» no es una apuesta recomendada.
 
 ## RANKING HT
 

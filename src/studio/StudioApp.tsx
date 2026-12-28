@@ -42,12 +42,12 @@ export const NAV = [
 // Fuera de la navegación pero conservadas (sus datos —apuestas, favoritos, registros— no se borran): siguen abriendo por enlace.
 // «favoritos-vip»: fuera de la navegación; sus datos (marca ♛) se conservan y la ruta sigue abriendo.
 const OTHER_PAGES = ['backtesting', 'favoritos-vip', 'configuracion', 'cuota-real', 'accesos', 'en-vivo', 'mis-partidos', 'explorar', 'dashboard', 'demo', 'propietario'];
-/** Solo para los correos que autoriza el backend; «radar» muestra RADAR PERSONAL, que además pide su propia clave; «cuota-real» edita los mismos perfiles que PERFIL y se abre desde AJUSTES. */
-export const RESTRICTED = ['configuracion', 'perfil', 'cuota-real', 'radar'];
+/** Solo para los correos que autoriza el backend; «cuota-real» edita los mismos perfiles que PERFIL y se abre desde AJUSTES. */
+export const RESTRICTED = ['configuracion', 'perfil', 'cuota-real'];
 export const navFor = (canConfigure: boolean) => NAV.filter(n => canConfigure || !RESTRICTED.includes(n.id));
 /** Lo único que existe para una cuenta que no es propietaria. Es una lista de permitidas: una página nueva queda cerrada hasta agregarla acá.
- * «explorar» no está en la navegación: la abre «Ver liga» desde FAVORITOS. */
-export const COMMON_PAGES = ['prepartido', 'ranking', 'tendencias', 'favoritos', 'explorar'];
+ * «explorar» no está en la navegación: la abre «Ver liga» desde FAVORITOS. «radar» es de solo lectura para todos: administrar pide la clave de RADAR, en su propio servidor. */
+export const COMMON_PAGES = ['prepartido', 'ranking', 'tendencias', 'radar', 'favoritos', 'explorar'];
 const canManageOf = (me: Me) => me.is_admin || me.can_manage === true;
 
 /** Página que se muestra para la dirección pedida. Lo que la sesión no puede abrir lleva a la tabla principal, sin explicar por qué. */
@@ -132,7 +132,7 @@ export function Shell({ access, apiBase }: { access: AccessContext; apiBase: str
           </Suspense></PageBoundary>
         )}
         {/* Fuera del bloque anterior a propósito: al cambiar de pestaña queda oculto, no se descarta. */}
-        {ready && canConfigure && radarOpen && <PageBoundary><Suspense fallback={page === 'radar' ? <Loading /> : null}><Restricted need="canConfigure" apiBase={apiBase}><RadarIntegrado shown={page === 'radar'} /></Restricted></Suspense></PageBoundary>}
+        {ready && radarOpen && <PageBoundary><Suspense fallback={page === 'radar' ? <Loading /> : null}><RadarIntegrado shown={page === 'radar'} /></Suspense></PageBoundary>}
       </main>
       {toast && <div className={`st-toast ${toast.kind}`} role="status">{toast.message}</div>}
     </div></CanConfigure.Provider>

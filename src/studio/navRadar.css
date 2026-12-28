@@ -1,4 +1,4 @@
-/* Barra superior de las cuentas propietarias, con RADAR DE CUOTAS y ACCESOS: solo ajusta espacios. Para las demás cuentas la barra no cambia. */
+/* Barra superior con RADAR DE CUOTAS: solo ajusta espacios. */
 @media (min-width:1101px) and (max-width:1500px){
   .studio .bp-top:has(a[href="#/radar"]){gap:8px}
   .studio .bp-nav:has(a[href="#/radar"]){gap:0}

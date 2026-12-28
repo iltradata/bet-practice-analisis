@@ -44,11 +44,13 @@ function describe(error: unknown): string {
   return error.retryAfter ? `${error.message} Reintentá en ${Math.ceil(error.retryAfter / 60)} min.` : error.message
 }
 
-export function AccessGate({ apiBase, children }: { apiBase: string; children: (ctx: AccessContext) => ReactNode }) {
+/** `visitor`: lo único que se ve sin ingresar, y solo en su propia dirección. */
+export function AccessGate({ apiBase, visitor, children }: { apiBase: string; visitor?: { shows: (hash: string) => boolean; screen: ReactNode }; children: (ctx: AccessContext) => ReactNode }) {
   const api = useMemo(() => createAccessApi(apiBase), [apiBase])
   const [me, setMe] = useState<Me | null>(null)
   const [loadError, setLoadError] = useState('')
   const [route, setRoute] = useState(() => parseGateRoute(window.location.hash))
+  const [open, setOpen] = useState(() => !!visitor?.shows(window.location.hash))
 
   const current = useRef<Me | null>(null)
   const apply = useCallback((now: Me) => {
@@ -93,10 +95,10 @@ export function AccessGate({ apiBase, children }: { apiBase: string; children: (
     }
   }, [api, apply])
   useEffect(() => {
-    const on = () => setRoute(parseGateRoute(window.location.hash))
+    const on = () => { setRoute(parseGateRoute(window.location.hash)); setOpen(!!visitor?.shows(window.location.hash)) }
     window.addEventListener('hashchange', on)
     return () => window.removeEventListener('hashchange', on)
-  }, [])
+  }, [visitor])
 
   const logout = useCallback(async () => {
     // Pueden estar abiertas a la vez la sesión del propietario y la de un correo: se cierran todas, aunque una falle.
@@ -134,7 +136,7 @@ export function AccessGate({ apiBase, children }: { apiBase: string; children: (
   // El enlace del correo también sirve con la sesión del propietario abierta (esa sesión no tiene correo).
   if (route.page === 'ingresar' && !me.email) return <LoginLinkScreen key={route.token} api={api} token={route.token} onEnter={() => enter(HOME)} />
   if (me.authenticated) return <>{children({ me, logout, refresh })}</>
-  return <RequestScreen api={api} />
+  return open ? <>{visitor?.screen}</> : <RequestScreen api={api} />
 }
 
 export function Screen({ title, children }: { title?: string; children: ReactNode }) {
@@ -195,6 +197,7 @@ export function RequestScreen({ api }: { api: AccessApi }) {
       </form>
       {available === false && <p className="bpg-alert">Las solicitudes de acceso todavía no están habilitadas. No se envió nada.</p>}
       {error && <p className="bpg-alert" role="alert">{error}</p>}
+      <a className="bpg-open" href="#/radar">RADAR DE CUOTAS<small>Abrir sin ingresar</small></a>
     </Screen>
   )
 }
