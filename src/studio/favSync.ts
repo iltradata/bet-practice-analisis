@@ -18,6 +18,23 @@ export type FavChanges = { upserts: FavChange[]; removes: string[] };
 /** Un favorito por partido del proveedor y mercado (igual que en este navegador); un equipo por su id. */
 export const fixtureKey = (f: StudioFixture) => `fixture:${f.id}:${f.pick?.marketId ?? DEFAULT_MARKET}`;
 export const teamKey = (t: FavTeam) => `team:${t.id}`;
+
+/**
+ * Número de cada acción. Es de la acción, no del favorito: si se pierde la respuesta, el mismo cambio se reenvía con el
+ * mismo número y el servidor lo reconoce; elegirlo otra vez o restaurar un respaldo es otro cambio, con otro número.
+ */
+const numbers = new WeakMap<FavChange, string>();
+const numberOf = (c: FavChange) => numbers.get(c) ?? (numbers.set(c, crypto.randomUUID()), numbers.get(c)!);
+/**
+ * Detalle de cada baja, aparte de su clave: su número, la versión de la lista que se estaba viendo (`seen`), el último
+ * «agregar» propio de ese favorito (`after`) y cuántas altas iban antes (`at`). Así una baja vieja no quita una
+ * incorporación posterior y lo hecho sin conexión se aplica en el orden en que se hizo.
+ */
+type Removal = { key: string; op: string; seen: number; after?: FavChange; at: number };
+const removals = new WeakMap<string[], Removal[]>();
+const lastAdd = new Map<string, FavChange>();
+let seen = 0;
+const added = (key: string, c: FavChange) => { lastAdd.set(key, c); return c; };
 const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
 /** Cambios explícitos entre dos versiones de la lista de este navegador. */
@@ -27,12 +44,23 @@ export function diffLists<T extends StudioFixture | FavTeam>(kind: FavChange['ki
   const upserts: FavChange[] = [];
   for (const x of after) {
     const prev = old.get(keyOf(x));
-    if (!prev) upserts.push({ kind, item: x, add: true });
+    if (!prev) upserts.push(added(keyOf(x), { kind, item: x, add: true }));
     else if (!same(prev, x)) upserts.push({ kind, item: x });
   }
-  return { upserts, removes: [...old.keys()].filter(k => !now.has(k)) };
+  const removes = [...old.keys()].filter(k => !now.has(k));
+  removals.set(removes, removes.map(key => ({ key, op: crypto.randomUUID(), seen, after: lastAdd.get(key), at: upserts.length })));
+  return { upserts, removes };
 }
-export const joinChanges = (...all: FavChanges[]): FavChanges => ({ upserts: all.flatMap(c => c.upserts), removes: all.flatMap(c => c.removes) });
+/** Une cambios en el orden en que se hicieron. */
+export const joinChanges = (...all: FavChanges[]): FavChanges => {
+  const out: FavChanges = { upserts: [], removes: [] }, detail: Removal[] = [];
+  for (const c of all) {
+    for (const r of removals.get(c.removes) ?? []) detail.push({ ...r, at: r.at + out.upserts.length });
+    out.upserts.push(...c.upserts); out.removes.push(...c.removes);
+  }
+  removals.set(out.removes, detail);
+  return out;
+};
 /** Partidos que se quiso agregar y el servidor no aceptó porque ya están liquidados. */
 export const refused = (sent: FavChanges, server: ServerFavorites): number => {
   const out = new Set(server.removed.filter(k => !server.resent?.includes(k)));
@@ -57,7 +85,7 @@ export function mergeWithServer(server: ServerFavorites, fixtures: StudioFixture
     if (i == null) {
       if (removed.has(k)) continue;
       byKey.set(k, outF.length); outF.push(f);
-      upload.upserts.push({ kind: 'fixture', item: f, add: true });
+      upload.upserts.push(added(k, { kind: 'fixture', item: f, add: true }));
       continue;
     }
     const joined = mergeDuplicates([outF[i], f])[0];
@@ -69,7 +97,7 @@ export function mergeWithServer(server: ServerFavorites, fixtures: StudioFixture
     const k = teamKey(t);
     if (teamKeys.has(k) || removed.has(k)) continue;
     teamKeys.add(k); outT.push(t);
-    upload.upserts.push({ kind: 'team', item: t, add: true });
+    upload.upserts.push(added(k, { kind: 'team', item: t, add: true }));
   }
   return { fixtures: outF, teams: outT, upload };
 }
@@ -85,15 +113,15 @@ async function call(path: string, init?: RequestInit): Promise<ServerFavorites> 
   // Sin sesión, sin correo verificado o backend anterior: no hay lista en el servidor. Otro fallo se reintenta.
   if (!init && [401, 403, 404].includes(r.status)) return NO_SERVER;
   if (!r.ok) throw new Error(`Estado ${r.status}`);
-  return parse(await r.json());
+  const server = parse(await r.json());
+  seen = server.revision;
+  return server;
 }
-/**
- * Número de cada «agregar». Es de la acción, no del favorito: si se pierde la respuesta, el mismo cambio se reenvía con el
- * mismo número y el servidor lo reconoce; elegirlo otra vez o restaurar un respaldo es otro cambio, con otro número.
- */
-const numbers = new WeakMap<FavChange, string>();
-const numberOf = (c: FavChange) => numbers.get(c) ?? (numbers.set(c, crypto.randomUUID()), numbers.get(c)!);
-export const toSend = (c: FavChanges) => ({ ...c, upserts: c.upserts.map(u => (u.add ? { ...u, op: numberOf(u) } : u)) });
+export const toSend = (c: FavChanges) => {
+  const detail = removals.get(c.removes) ?? [];
+  return { ...c, upserts: c.upserts.map(u => (u.add ? { ...u, op: numberOf(u) } : u)),
+    ...(detail.length ? { removals: detail.map(r => ({ ...r, after: r.after && numberOf(r.after) })) } : {}) };
+};
 export const favoritesApi = {
   load: () => call(PATH),
   send: (c: FavChanges) => call(`${PATH}/changes`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(toSend(c)) }),
