@@ -1,6 +1,8 @@
 // Tabla de Favoritos: la misma fila de Pre partido (siete columnas, mismo cálculo) más la estrategia con la que se
 // seleccionó cada partido. Por jugar = datos actuales; terminado = datos guardados al seleccionarlo.
-import { Suspense, lazy, useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
+import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
+import { Marked, gapText } from '../../finder/Marked';
+import { useExtra, useList } from '../../finder/core';
 import { statusKind, type RealAnalysis, type RealOdds } from '../../realApi';
 import { noteKickoffs, restoreOdds, savedDate, savedScanners, useHistories, type Saved, type StudioFixture } from '../data';
 import { MARKET_BY_ID, buildLeagueIndexes, leagueIndex } from '../engine';
@@ -62,7 +64,7 @@ export function StrategyTags({ f, onOpen }: { f: StudioFixture; onOpen?: () => v
   );
 }
 
-export function FavTable({ items, version, result, back = null, onReturned, onLeave }: { items: StudioFixture[]; version: number; result?: (f: StudioFixture) => ReactNode;
+export function FavTable({ items, version, result, back = null, onReturned, onLeave, hidden }: { items: StudioFixture[]; /** Partidos que los filtros dejan fuera: el buscador solo los cuenta. */ hidden?: StudioFixture[]; version: number; result?: (f: StudioFixture) => ReactNode;
   /** Se vuelve de una evaluación: fila y posición. */ back?: FavRow | null; onReturned?: () => void; onLeave?: (row: FavRow) => void }) {
   const { settings, profile, user, criteria, toggleFavFixture } = useStudio();
   const [limit, setLimit] = useState(back?.limit ?? STEP);
@@ -71,7 +73,13 @@ export function FavTable({ items, version, result, back = null, onReturned, onLe
   const [modal, setModal] = useState<{ kind: 'matches' | 'sample' | 'comp' | 'origin'; f: StudioFixture } | null>(null);
   const [panel, dispatchPanel] = useReducer(panelReducer, { open: false, fixtureId: null });
   const kindOf = useLeagueKinds('only');
-  const shown = items.slice(0, limit);
+  // Ctrl + F: todos los favoritos de la vista. Los que siguen en «Mostrar más» se dibujan en un tramo aparte, con los mismos datos guardados.
+  const { extra, ...move } = useExtra(items.length, limit), from = extra?.from ?? 0, to = extra?.to ?? 0;
+  useList({
+    items, hidden, fields: f => [f.home_team.name, f.away_team.name, competitionEs(f.league_id, f.competition), f.competition, f.country, shortDate(f.date), dateKey(new Date(f.date)), hour(f.date), f.id, ...strategiesOf(f)],
+    hit: (f, i) => ({ id: `fav:${f.id}`, place: i + 1, title: f.home_team.name, vs: f.away_team.name, note: competitionEs(f.league_id, f.competition), right: `${shortDate(f.date)} ${hour(f.date)}` }), ...move,
+  });
+  const shown = useMemo(() => [...items.slice(0, limit), ...items.slice(from, to)], [items, limit, from, to]);
   const ids = shown.map(f => f.id).join(',');
 
   // Solo lo ya guardado, aunque haya vencido (con su fecha): abrir Favoritos no consulta nada. Eso lo hace «Actualizar», con aviso previo.
@@ -90,19 +98,19 @@ export function FavTable({ items, version, result, back = null, onReturned, onLe
   // Históricos por liga (solo los guardados): los por jugar y los terminados que no tienen captura.
   const mode = widest([profile.sample, user.stats.sample, user.streaks.sample]);
   const keys = useMemo(
-    () => historyKeys(items.slice(0, limit).filter(f => isOpen(f) || !lastSnapshot(f)), mode, kindOf),
-    [items, limit, mode, kindOf]);
+    () => historyKeys(shown.filter(f => isOpen(f) || !lastSnapshot(f)), mode, kindOf),
+    [shown, mode, kindOf]);
   const hist = useHistories(keys, 'never', version);
   const missing = keys.filter(k => hist.status.get(`${k.leagueId}:${k.season}`) === 'missing').length;
   const indexes = useMemo(() => buildLeagueIndexes(hist.matches), [hist.matches]);
   const indexFor = (f: StudioFixture) => leagueIndex(indexes, f.league_id);
-  const rows = useMemo(() => new Map(items.slice(0, limit).map(f => {
+  const rows = useMemo(() => new Map(shown.map(f => {
     const preset = originsOf(f)[0]?.preset;
     return [f.id, rowFor(f, computeRow(f, {
       index: leagueIndex(indexes, f.league_id), status: hist.status, profile, user, kind: kindOf(f.league_id),
       universe: preset?.streakUniverse ?? 'profile', critSet: preset?.criteriaId === SEVEN_CRITERIA_ID ? SEVEN_CRITERIA : criteria ?? STANDARD_CRITERIA, reviews: hist.reviews,
     }))];
-  })), [items, limit, indexes, hist.status, hist.reviews, profile, user, criteria, kindOf]);
+  })), [shown, indexes, hist.status, hist.reviews, profile, user, criteria, kindOf]);
 
   // ---------- indicador TENDENCIAS ALINEADAS: después de la tabla, una fecha por vez ----------
   const [aligned, setAligned] = useState<{ version: number; map: FavAligned }>(() => ({ version, map: back?.aligned ?? new Map() }));
@@ -118,7 +126,7 @@ export function FavTable({ items, version, result, back = null, onReturned, onLe
   /** Antes de abrir la evaluación: recuerda la fila para poder volver a ella. */
   const leaveTo = (id: number) => {
     const row = document.querySelector(`.bp-favs .bp-mrow[data-fx="${id}"]`);
-    onLeave?.({ fixture: id, top: row?.getBoundingClientRect().top ?? 0, left: row?.closest('.bp-table')?.scrollLeft ?? 0, limit, aligned: new Map(known) });
+    onLeave?.({ fixture: id, top: row?.getBoundingClientRect().top ?? 0, left: row?.closest('.bp-table')?.scrollLeft ?? 0, limit: Math.max(limit, items.findIndex(f => f.id === id) + 1), aligned: new Map(known) });
   };
   // Al volver: lleva la misma fila a la misma altura mientras la lista termina de armarse. Cualquier gesto del usuario lo corta.
   const settled = useRef(false);
@@ -161,14 +169,14 @@ export function FavTable({ items, version, result, back = null, onReturned, onLe
           <div className="bp-grid bp-head" style={{ gridTemplateColumns: TABLE_COLS }}>
             {TABLE_HEADERS.map((h, i) => <span key={h} className={i === 0 ? '' : i === 1 ? 'mk' : 'c'}>{h}</span>)}
           </div>
-          {shown.map(f => {
+          {shown.map((f, n) => {
             const r = rows.get(f.id)!;
             const quote = isOpen(f) ? pickQuote(houseQuotes(odds.get(f.id), main), 'best') : savedQuote(f);
             const first = originsOf(f)[0];
             const q = savedQuote(f);
             const names = known.get(f.id);
             return (
-              <article key={f.id} className="bp-fav">
+              <Fragment key={f.id}>{extra && n === limit && <div className="find-gap">{gapText(extra)}</div>}<Marked as="article" find={`fav:${f.id}`} className="bp-fav">
                 <div className="bp-fav-meta">
                   <StrategyTags f={f} onOpen={() => setModal({ kind: 'origin', f })} />
                   <span>{shortDate(f.date)} · {hour(f.date)}</span>
@@ -185,7 +193,7 @@ export function FavTable({ items, version, result, back = null, onReturned, onLe
                   onOpen={() => go(`tendencias?date=${dateKey(new Date(f.date))}&fixture=${f.id}`)}
                   show={{ ppg: settings.showPpg, book: settings.showBook, value: settings.showValue }}
                   noOdds={noOddsReason(odds.get(f.id), main, { started: f.status.short !== 'NS' && f.status.short !== 'TBD', kickoff: Date.parse(f.date) })} />
-              </article>
+              </Marked></Fragment>
             );
           })}
         </div>

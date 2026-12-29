@@ -1,6 +1,9 @@
 // TENDENCIAS DE LOS EQUIPOS. Módulo independiente: cálculos en model.ts, lectura en data.ts, vistas en views.tsx y estilos propios (.td-…).
 // Muestra frecuencias históricas de partidos guardados. No consulta a API-Football ni tiene botones que lo hagan.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Finder } from '../finder/Finder';
+import { Marked, gapText } from '../finder/Marked';
+import { useExtra, useList } from '../finder/core';
 import { savedEvidence, type StudioFixture } from '../studio/data';
 import { analysisGap, streakGap } from '../studio/completeHistory';
 import { RefreshHistory, StreakNotice } from '../studio/RefreshHistory';
@@ -98,6 +101,8 @@ export function Tendencias({ route }: { route: Route }) {
   const table = backToTable(fixture), favorites = backToFavorites(fixture);
   const back = ranking ? 'Volver al ranking' : 'Volver a partidos';
   return (
+    <>
+    <Finder placeholder="Buscar equipo…" what={fixture != null ? 'el partido y lo que muestra esta vista del análisis: rivales, competiciones y mercados' : ranking && !daily ? 'equipos, rivales y competiciones de toda la clasificación' : 'equipos, competiciones y temporadas de todos los partidos de esta vista'} />
     <div className="td">
       <div className="td-modes" role="tablist" aria-label="Sección">
         {SECTIONS.map(([id, label]) => <button type="button" role="tab" key={id} aria-selected={sec === id} className={sec === id ? 'on' : ''} onClick={() => update({ sec: id, fixture: null, fday: null })}>{label}</button>)}
@@ -131,6 +136,7 @@ export function Tendencias({ route }: { route: Route }) {
         : <MatchList list={list} day={day} searching={!!q.trim()} wanted={fixture != null} matched={matched} aligned={aligned} pending={pending} reading={saved.loading ? `${saved.read} de ${saved.total}` : null}
           onPick={(id, detail) => { const f = day.items.find(x => x.id === id); if (f) update({ fixture: f.id, fday: dateKey(new Date(f.date)), ...(detail ? { view: 'mercados' as View } : {}) }); }} />}
     </div>
+    </>
   );
 }
 
@@ -138,6 +144,27 @@ const STEP = 60;
 function MatchList({ list, day, searching, wanted, matched, aligned, pending, reading, onPick }: { list: StudioFixture[]; day: SavedDay; searching: boolean; wanted: boolean; matched: Map<number, Coincidence[]> | null;
   aligned: Map<number, Coincidence[]> | null; /** Partidos con histórico incompleto: no se sabe si hay coincidencias. */ pending: ReadonlySet<number>; reading: string | null; onPick: (id: number, detail?: boolean) => void }) {
   const [limit, setLimit] = useState(STEP);
+  // Ctrl + F: todos los partidos que dejan los filtros, también los que siguen en «Ver más».
+  const { extra, ...move } = useExtra(list.length, limit);
+  const hidden = useMemo(() => { const seen = new Set(list.map(f => f.id)); return day.items.filter(f => !seen.has(f.id)); }, [list, day.items]);
+  useList({
+    items: list, hidden, fields: f => [f.home_team.name, f.away_team.name, competitionEs(f.league_id, f.competition), f.competition, f.country ? countryEs(f.country) : null, f.league_season, hour(f.date)],
+    hit: (f, i) => ({ id: `td:${f.id}`, place: i + 1, title: f.home_team.name, vs: f.away_team.name, note: `${competitionEs(f.league_id, f.competition)}${f.country ? ` · ${countryEs(f.country)}` : ''}`, right: hour(f.date) }), ...move,
+  });
+  const draw = (f: StudioFixture) => {
+    const found = aligned?.get(f.id), unsure = pending.has(f.id);
+    const card = (find?: string) => (
+      <Marked as="button" type="button" find={find} key={found || unsure ? undefined : f.id} onClick={() => onPick(f.id)}>
+        <time>{hour(f.date)}</time>
+        <span><b><Logo src={f.home_team.logo} alt="" size={16} /> {f.home_team.name}</b><b><Logo src={f.away_team.logo} alt="" size={16} /> {f.away_team.name}</b></span>
+        <small>{competitionEs(f.league_id, f.competition)}{f.country ? ` · ${countryEs(f.country)}` : ''}</small>
+      </Marked>
+    );
+    // Que falten datos no es lo mismo que no tener coincidencias: se avisa.
+    if (unsure) return <Marked find={`td:${f.id}`} className="td-fx" key={f.id}>{card()}<UnsureNote onDetail={() => onPick(f.id, true)} /></Marked>;
+    // Sin coincidencias la tarjeta queda igual que antes.
+    return found ? <Marked find={`td:${f.id}`} className="td-fx" key={f.id}>{card()}<AlignedNote list={found} onDetail={() => onPick(f.id, true)} /></Marked> : card(`td:${f.id}`);
+  };
   if (!day.items.length) return <Empty title={day.loading ? 'Buscando la lista guardada…' : 'Esta fecha no está guardada'}>{day.loading ? null : 'TENDENCIAS no consulta a la API. Abrí esta fecha en 1 GOL PRIMER TIEMPO y después volvé acá.'}</Empty>;
   return (
     <section className="td-card">
@@ -148,21 +175,9 @@ function MatchList({ list, day, searching, wanted, matched, aligned, pending, re
       {reading && <p className="td-sub" role="status">Buscando tendencias alineadas en los históricos guardados… {reading} temporadas</p>}
       {!list.length && <p className="td-sub">{matched ? 'Ningún partido cumple ese filtro con los datos guardados.' : 'Ningún partido coincide con la búsqueda.'}</p>}
       <div className="td-list">
-        {list.slice(0, limit).map(f => {
-          const found = aligned?.get(f.id), unsure = pending.has(f.id);
-          const card = (
-            <button type="button" key={found || unsure ? undefined : f.id} onClick={() => onPick(f.id)}>
-              <time>{hour(f.date)}</time>
-              <span><b><Logo src={f.home_team.logo} alt="" size={16} /> {f.home_team.name}</b><b><Logo src={f.away_team.logo} alt="" size={16} /> {f.away_team.name}</b></span>
-              <small>{competitionEs(f.league_id, f.competition)}{f.country ? ` · ${countryEs(f.country)}` : ''}</small>
-            </button>
-          );
-          // Que falten datos no es lo mismo que no tener coincidencias: se avisa.
-          if (unsure) return <div className="td-fx" key={f.id}>{card}<UnsureNote onDetail={() => onPick(f.id, true)} /></div>;
-          // Sin coincidencias la tarjeta queda igual que antes.
-          return found ? <div className="td-fx" key={f.id}>{card}<AlignedNote list={found} onDetail={() => onPick(f.id, true)} /></div> : card;
-        })}
+        {list.slice(0, limit).map(draw)}
       </div>
+      {extra && <><p className="find-gap">{gapText(extra)}</p><div className="td-list">{list.slice(extra.from, extra.to).map(draw)}</div></>}
       {list.length > limit && <button type="button" className="td-more" onClick={() => setLimit(n => n + STEP)}>Ver más ({list.length - limit})</button>}
     </section>
   );
@@ -212,6 +227,8 @@ function Analysis({ fx, nav, first, onNav }: { fx: StudioFixture; nav: Nav; firs
   const before = Math.min(Date.parse(fx.date), now);
   const compName = competitionEs(fx.league_id, fx.competition);
   const swapped = ids.home !== own.home || ids.away !== own.away;
+  const self = useMemo(() => [fx], [fx]);
+  useList({ items: self, order: -1, fields: f => [f.home_team.name, f.away_team.name, compName, f.competition, f.country ? countryEs(f.country) : null, f.league_season, shortDate(f.date), hour(f.date)], hit: f => ({ id: `td-vs:${f.id}`, place: '', title: f.home_team.name, vs: f.away_team.name, note: compName, right: 'Partido' }) });
 
   const index = useMemo(() => buildTeamIndex(comp.matches), [comp.matches]);
   const league = useMemo(() => (universe === 'competition' ? leagueRows(comp.matches, before) : null), [comp.matches, before, universe]);
@@ -265,12 +282,12 @@ function Analysis({ fx, nav, first, onNav }: { fx: StudioFixture; nav: Nav; firs
   );
   return (
     <>
-      <div className="td-vs">
+      <Marked find={`td-vs:${fx.id}`} className="td-vs">
         {head(teams[0])}
         <div className="td-mid"><b>{hour(fx.date)}</b><small>{shortDate(fx.date)}</small><small>{compName}</small>
           {swapped && <button type="button" className="td-link" onClick={() => setIds(own)}>Volver a los equipos del partido</button>}</div>
         {head(teams[1])}
-      </div>
+      </Marked>
       <div className="td-bar">
         {view !== 'mercados' && <Seg label="Partidos" value={size} onChange={setSize} options={WINDOWS.map(n => [n, String(n)] as const)} />}
         {view !== 'condicion' && <Seg label="Condición" value={cond} onChange={setCond} options={CONDITIONS} />}

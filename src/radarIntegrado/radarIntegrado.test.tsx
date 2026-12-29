@@ -35,7 +35,7 @@ describe('RADAR integrado', () => {
   });
   it('el pase sale solo hacia RADAR y no se guarda', () => {
     expect(source).not.toMatch(/localStorage|sessionStorage|document\.cookie|console\./);
-    expect(source.match(/postMessage\([^)]*\)/g)).toEqual(['postMessage(reply, RADAR_ORIGIN)']);
+    expect(source.match(/postMessage\([^)]*\)/g)).toEqual(['postMessage(reply, RADAR_ORIGIN)', "postMessage({ source: 'bet-practice', type: 'buscar' }, RADAR_ORIGIN)"]);
     expect(source).not.toMatch(/src=\{[^}]*ticket/);
   });
   it('dice por qué no hay pase', async () => {

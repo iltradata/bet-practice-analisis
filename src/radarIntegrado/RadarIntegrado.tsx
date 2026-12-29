@@ -43,6 +43,19 @@ export function RadarIntegrado({ shown }: { shown: boolean }) {
     window.addEventListener('message', on);
     return () => window.removeEventListener('message', on);
   }, []);
+  // Ctrl + F (Cmd + F en Mac) con el foco fuera del marco: lo abre RADAR, que es quien tiene los datos. No lleva ningún dato.
+  useEffect(() => {
+    if (!shown || state !== 'listo') return;
+    const on = (e: KeyboardEvent) => {
+      const radar = frame.current;
+      if (!radar?.contentWindow || e.key.toLowerCase() !== 'f' || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || document.querySelector('.bp-modal-bg,.st-modal-bg')) return;
+      e.preventDefault();
+      radar.focus();
+      radar.contentWindow.postMessage({ source: 'bet-practice', type: 'buscar' }, RADAR_ORIGIN);
+    };
+    window.addEventListener('keydown', on, true);
+    return () => window.removeEventListener('keydown', on, true);
+  }, [shown, state]);
   useEffect(() => {
     if (state === 'entrando') { const t = window.setTimeout(() => setState('error'), ENTRY); return () => window.clearTimeout(t); }
     if (state !== 'cargando') return;

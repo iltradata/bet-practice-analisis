@@ -1,6 +1,9 @@
 // Favoritos: próximos partidos guardados e historial con su resultado real en el mercado elegido al guardarlos.
 // Cada favorito cuenta como 1U a la cuota de la casa que había al marcarlo; sin cuota guardada no suma ni resta.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Finder } from '../../finder/Finder';
+import { Marked } from '../../finder/Marked';
+import { useList } from '../../finder/core';
 import { realApi, statusKind } from '../../realApi';
 import { inspectPlan, isCachedLocally, loadFixtures, loadOdds, loadScanner, renewHistory, type StudioFixture } from '../data';
 import { planDay, runDay, splitDay, withHistories, type CompetitionKind, type DayPlan, type DayWork } from '../dayAnalysis';
@@ -8,6 +11,7 @@ import { lastSnapshot, refreshFixtures, strategiesOf } from '../favorites';
 import { parseUsage, refreshUsage } from '../usage';
 import { MARKET_BY_ID, orientFixture, seasonsFor, type HistMatch, type SampleMode } from '../engine';
 import { useStudio } from '../store';
+import { competitionEs } from '../competitions';
 import { dateKey, go, odd } from '../ui';
 import { FavTable } from './FavTable';
 import { SimulatedHistory } from './SimulatedHistory';
@@ -19,6 +23,7 @@ import { AnalyzeDialog, historyKeys, useLeagueKinds, widest, type AnalyzeOptions
 
 type Outcome = 'won' | 'lost' | 'noalert' | 'pending' | 'void';
 type Item = { f: StudioFixture; outcome: Outcome; units: number; strategies: string[]; half?: [number, number] | null };
+const NO_TEAMS: never[] = [], NO_FIXTURES: StudioFixture[] = [];
 const RANGES = [['7', '7 días'], ['30', '30 días'], ['month', 'Este mes'], ['all', 'Todo']] as const;
 
 export function evaluate(f: StudioFixture): Item {
@@ -77,6 +82,7 @@ export function Favorites({ vip = false }: { vip?: boolean } = {}) {
     return () => { alive = false; window.clearTimeout(retry); };
   }, []);
   const hist = historyMode(owner, histView);
+  useList({ items: tab === 'teams' ? favTeams : NO_TEAMS, fields: t => [t.name, t.league, t.season], hit: (t, i) => ({ id: `equipo:${t.id}`, place: i + 1, title: t.name, note: t.league ?? undefined }) });
   const [busy, setBusy] = useState('');
   const [version, setVersion] = useState(0);
   const abort = useRef<AbortController | null>(null);
@@ -192,10 +198,14 @@ export function Favorites({ vip = false }: { vip?: boolean } = {}) {
   for (const i of chrono) { run = i.outcome === 'won' ? run + 1 : 0; bestRun = Math.max(bestRun, run); }
   for (let k = chrono.length - 1; k >= 0; k--) { if (chrono[k].outcome === 'won') current++; else break; }
   const tableRows = scoped.filter(i => filter === 'all' || i.outcome === filter).sort((a, b) => Date.parse(b.f.date) - Date.parse(a.f.date));
+  const left = useMemo(() => { const seen = new Set(tableRows.map(i => i.f.id)); return history.filter(i => !seen.has(i.f.id)).map(i => i.f); }, [tableRows.length, history.length, range, strategy, filter]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Con la lista vacía por los filtros no hay tabla: el buscador igual avisa cuántas coincidencias quedan fuera.
+  useList({ items: NO_FIXTURES, hidden: tab === 'hist' && hist.own && !tableRows.length ? left : NO_FIXTURES, fields: f => [f.home_team.name, f.away_team.name, competitionEs(f.league_id, f.competition), f.id], hit: f => ({ id: `fav:${f.id}`, place: '', title: f.home_team.name }) });
   const sign = (v: number, d = 2) => `${v >= 0 ? '+' : ''}${v.toFixed(d)}`;
 
   return (
     <div className="bp-page">
+      <Finder key={`${tab}-${histView}`} placeholder="Buscar equipo…" what={tab === 'teams' ? 'todos tus equipos favoritos y sus ligas' : 'equipos, competiciones, fechas e identificadores de todos los partidos de esta vista'} />
       <div className="bp-row between" style={{ marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
         <h2 style={{ margin: 0, fontSize: 18 }}>{vip ? '♛ Favoritos VIP' : '⭐ Favoritos'}</h2>
         <div className="bp-row" style={{ flexWrap: 'wrap' }}>
@@ -280,7 +290,7 @@ export function Favorites({ vip = false }: { vip?: boolean } = {}) {
             </div>
           </div>
           {tableRows.length
-            ? <FavTable key={`${range}-${strategy}-${filter}`} items={tableRows.map(i => i.f)} version={version} back={returning.current} onReturned={returned} onLeave={leave} result={f => <Result i={tableRows.find(i => i.f === f)!} />} />
+            ? <FavTable key={`${range}-${strategy}-${filter}`} items={tableRows.map(i => i.f)} version={version} back={returning.current} onReturned={returned} onLeave={leave} hidden={left} result={f => <Result i={tableRows.find(i => i.f === f)!} />} />
             : <p className="bp-note">Sin partidos en este período. {cycle ? 'Los favoritos llegan acá cuando se liquidan.' : 'Tocá «Actualizar» para traer los marcadores finales.'}</p>}
           {cycle && shownCycle && <ArchivedList items={otherItems(shownCycle)} />}
             <div className="bp-box"><h4>Por estrategia</h4>
@@ -296,9 +306,9 @@ export function Favorites({ vip = false }: { vip?: boolean } = {}) {
       {tab === 'teams' && (favTeams.length ? (
         <table className="bp-dt"><thead><tr><th className="l">Equipo</th><th className="l">Liga</th><th /></tr></thead>
           <tbody>{favTeams.map(t => (
-            <tr key={t.id}><td className="l">{t.name}</td><td className="l bp-muted">{t.league ?? '—'}</td>
+            <Marked as="tr" find={`equipo:${t.id}`} key={t.id}><td className="l">{t.name}</td><td className="l bp-muted">{t.league ?? '—'}</td>
               <td><button type="button" className="bp-linkbtn" onClick={() => toggleFavTeam(t)}>Quitar</button>
-                {t.leagueId && t.season && <button type="button" className="bp-a" onClick={() => go(`explorar/liga/${t.leagueId}/${t.season}`)}>Ver liga</button>}</td></tr>
+                {t.leagueId && t.season && <button type="button" className="bp-a" onClick={() => go(`explorar/liga/${t.leagueId}/${t.season}`)}>Ver liga</button>}</td></Marked>
           ))}</tbody></table>
       ) : <p className="bp-note">Sin equipos favoritos. Se agregan desde el Explorador.</p>)}
     </div>

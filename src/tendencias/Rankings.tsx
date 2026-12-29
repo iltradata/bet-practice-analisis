@@ -1,5 +1,7 @@
 // Clasificaciones de tendencias y oponente alineado. Dibuja lo que calcula ranking.ts con los datos guardados que entrega data.ts.
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useMemo, useRef, useState } from 'react';
+import { Marked } from '../finder/Marked';
+import { useList } from '../finder/core';
 import type { StudioFixture } from '../studio/data';
 import { competitionEs, countryEs, fold } from '../studio/competitions';
 import { Logo, dateTime, shortDate } from '../studio/ui';
@@ -22,6 +24,16 @@ export function StatusTag({ status, trend }: { status: Status; trend: Trend }) {
 }
 export const Count = ({ f, size }: { f: Freq; size: number }) => (f.n ? <><b>{pc(f)}</b> <small className={f.n < size ? 'part' : ''}>{f.hits}/{f.n}{f.n < size ? ` de ${size}` : ''}</small></> : <em>sin partidos</em>);
 
+/** Ctrl + F en una clasificación por páginas: abre la página del resultado y, al cerrar, vuelve a la que estaba. */
+export function usePages(state: RankState, page: number, onState: (s: RankState) => void) {
+  const was = useRef<number | null>(null), to = (p: number) => { if (p !== state.page) onState({ ...state, page: p }); };
+  return {
+    go: (index: number) => { was.current ??= page; to(Math.floor(index / state.per)); },
+    reset: () => { if (was.current != null) { to(was.current); was.current = null; } },
+    /** La persona cambió de página o de filtro: esa es la vista que se conserva. */ keep: () => { was.current = null; },
+  };
+}
+
 const SUBS = [['dia', 'PARTIDOS DEL DÍA'], ['general', 'RANKING GENERAL']] as const;
 /** Dos apartados: Partidos del día (solo los partidos de esa fecha) y el ranking general, que queda como estaba. */
 export function Rankings({ day, date, ...props }: GeneralProps & { day: DayList; date: string }) {
@@ -40,7 +52,7 @@ export function Rankings({ day, date, ...props }: GeneralProps & { day: DayList;
 type GeneralProps = { pool: Pool | null; loading: boolean; read: number; total: number; days: string[]; state: RankState; onState: (s: RankState) => void; onOpen: (f: StudioFixture) => void };
 function General({ pool, loading, read, total, days, state, onState, onOpen }: GeneralProps) {
   const [open, setOpen] = useState<string | null>(null);
-  const set = (change: Partial<RankState>) => { setOpen(null); onState({ ...state, page: 0, ...change }); };
+  const set = (change: Partial<RankState>) => { keep(); setOpen(null); onState({ ...state, page: 0, ...change }); };
   const { family, line, dir, size, min, full, aligned } = state;
   const fam = FAMILIES.find(f => f.id === family)!;
   const trend = useMemo(() => trendOf(family, line, dir), [family, line, dir]);
@@ -57,6 +69,13 @@ function General({ pool, loading, read, total, days, state, onState, onOpen }: G
   const pages = Math.max(1, Math.ceil(shown.length / state.per)), page = Math.min(state.page, pages - 1), from = page * state.per;
   const leagueName = (id: number) => { const l = pool?.leagues.get(id); return l ? competitionEs(id, l.name) : '—'; };
   const need = alignMin(min);
+  const { keep, ...move } = usePages(state, page, onState);
+  const rival = (e: Entry) => { const f = e.next?.fixture; return f && (e.next?.home ? f.away_team.name : f.home_team.name); };
+  const hidden = useMemo(() => { const seen = new Set(shown.map(r => r.entry.key)); return [...pool?.entries.values() ?? []].filter(e => !seen.has(e.key)).map(entry => ({ entry }) as RankRow); }, [pool, shown]);
+  useList({
+    items: shown, hidden, fields: ({ entry: e }) => [e.name, rival(e), leagueName(e.leagueId), countryEs(pool?.leagues.get(e.leagueId)?.country === 'World' ? null : pool?.leagues.get(e.leagueId)?.country), e.next?.fixture.league_season, e.next && shortDate(e.next.fixture.date)],
+    hit: ({ entry: e, place, own }) => ({ id: `td:${e.key}`, place, title: e.name, note: `${leagueName(e.leagueId)}${rival(e) ? ` · próximo rival: ${rival(e)}` : ''}`, right: pc(own) }), ...move,
+  });
 
   return (
     <>
@@ -83,7 +102,7 @@ function General({ pool, loading, read, total, days, state, onState, onOpen }: G
               const { entry: e } = r, base = averages(e.leagueId), isOpen = open === e.key, f = e.next?.fixture, opp = f && (e.next?.home ? f.away_team : f.home_team);
               return (
                 <Fragment key={e.key}>
-                  <tr className={isOpen ? 'open' : ''}>
+                  <Marked as="tr" find={`td:${e.key}`} className={isOpen ? 'open' : ''}>
                     <td>{r.place}</td>
                     <td><span className="tm"><Logo src={e.logo} alt="" size={22} /><span><b>{e.name}</b><small>{leagueName(e.leagueId)} · {countryEs(pool.leagues.get(e.leagueId)?.country === 'World' ? null : pool.leagues.get(e.leagueId)?.country)}</small></span></span></td>
                     <td><Count f={r.own} size={size} /></td>
@@ -92,15 +111,15 @@ function General({ pool, loading, read, total, days, state, onState, onOpen }: G
                     <td>{r.rivalFreq ? <Count f={r.rivalFreq} size={size} /> : <em>—</em>}</td>
                     <td><StatusTag status={r.status} trend={trend} /></td>
                     <td><button type="button" className="td-open" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : e.key)}>{isOpen ? 'Cerrar' : 'Ver partidos'}</button></td>
-                  </tr>
+                  </Marked>
                   {isOpen && <tr className="td-det"><td colSpan={8}><Samples row={r} trend={trend} size={size} />{f && <button type="button" className="td-more" onClick={() => onOpen(f)}>Abrir el análisis de {f.home_team.name} – {f.away_team.name}</button>}</td></tr>}
                 </Fragment>
               );
             })}</tbody>
           </table></div>}
           {shown.length > 25 && <div className="td-pages">
-            <button type="button" disabled={!page} onClick={() => { setOpen(null); onState({ ...state, page: page - 1 }); }}>◀ Anterior</button><span>Página {page + 1} de {pages}</span>
-            <button type="button" disabled={page >= pages - 1} onClick={() => { setOpen(null); onState({ ...state, page: page + 1 }); }}>Siguiente ▶</button>
+            <button type="button" disabled={!page} onClick={() => { keep(); setOpen(null); onState({ ...state, page: page - 1 }); }}>◀ Anterior</button><span>Página {page + 1} de {pages}</span>
+            <button type="button" disabled={page >= pages - 1} onClick={() => { keep(); setOpen(null); onState({ ...state, page: page + 1 }); }}>Siguiente ▶</button>
             <Seg label="Por página" value={state.per} onChange={per => set({ per })} options={PER_PAGE.map(n => [n, String(n)] as const)} />
           </div>}
         </section>

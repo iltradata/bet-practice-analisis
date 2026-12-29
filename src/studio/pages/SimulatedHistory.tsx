@@ -1,6 +1,8 @@
 // FAVORITOS → HISTORIAL → Apuestas automáticas: bank, métricas y operaciones simuladas que registra el servidor.
 // Solo lectura: no hay botones de apostar ni de confirmar; el servidor decide con sus reglas y esta vista lo muestra.
 import { useEffect, useState } from 'react';
+import { Marked } from '../../finder/Marked';
+import { useList } from '../../finder/core';
 import { houseOf, htText, loadSimulated, sections, SOURCE_LABEL, stepText, usd, type SimAnswer, type SimCheck, type SimOperation, type SimSummary } from '../simulated';
 import { dateTime, stamp } from '../ui';
 import { BankChart } from './BankChart';
@@ -60,11 +62,11 @@ export function SimulatedView({ answer }: { answer: SimAnswer | null }) {
 
       <BankChart data={d} />
 
-      <OpsTable title="Operaciones apostadas" empty="No hay apuestas abiertas." ops={s.placed} />
-      <OpsTable title="Operaciones pendientes" empty="Nada pendiente de liquidar." ops={s.pending} />
-      <OpsTable title="Resultados liquidados" empty="Todavía no hay apuestas liquidadas." ops={s.settled} />
-      <OpsTable title="Oportunidades no apostadas" empty="Ninguna." ops={s.notPlaced} />
-      <OpsTable title="En observación" empty="No hay favoritos en observación." ops={s.observing} />
+      <OpsTable order={1} title="Operaciones apostadas" empty="No hay apuestas abiertas." ops={s.placed} />
+      <OpsTable order={2} title="Operaciones pendientes" empty="Nada pendiente de liquidar." ops={s.pending} />
+      <OpsTable order={3} title="Resultados liquidados" empty="Todavía no hay apuestas liquidadas." ops={s.settled} />
+      <OpsTable order={4} title="Oportunidades no apostadas" empty="Ninguna." ops={s.notPlaced} />
+      <OpsTable order={5} title="En observación" empty="No hay favoritos en observación." ops={s.observing} />
       <p className="bp-note">Fuente de cuotas: {SOURCE_LABEL}. API-Football no informa la casa de las cuotas en vivo; si una respuesta la trajera, se muestra tal cual. Liquidación con el marcador oficial del descanso; sin ese dato la operación queda pendiente. Última lectura del servidor: {d.watcher ? stamp(d.watcher.at) : '—'}.</p>
     </div>
   );
@@ -88,7 +90,11 @@ function WatcherBox({ d }: { d: SimSummary }) {
   );
 }
 
-function OpsTable({ title, empty, ops }: { title: string; empty: string; ops: SimOperation[] }) {
+function OpsTable({ title, empty, ops, order }: { title: string; empty: string; ops: SimOperation[]; /** Lugar entre las tablas, para el buscador. */ order: number }) {
+  useList({
+    items: ops, order, fields: o => [o.home, o.away, o.competition, o.country, dateTime(o.kickoff), o.fixture_id, o.state, o.market, houseOf(o)],
+    hit: (o, i) => ({ id: `op${order}:${o.fixture_id}`, place: i + 1, title: o.home ?? '—', vs: o.away ?? '—', note: `${title}${o.competition ? ` · ${o.competition}` : ''}`, right: dateTime(o.kickoff) }),
+  });
   return (
     <div className="bp-box" style={{ marginTop: 12 }}>
       <h4>{title} <small className="bp-muted">({ops.length})</small></h4>
@@ -97,7 +103,7 @@ function OpsTable({ title, empty, ops }: { title: string; empty: string; ops: Si
           <table className="bp-dt">
             <thead><tr><th className="l">Partido</th><th>Inicio</th><th>Estado</th><th>Cuota</th><th>Minuto</th><th>Marcador</th><th className="l">Mercado · fuente</th><th>HT</th><th>Resultado</th></tr></thead>
             <tbody>{ops.map(o => (
-              <tr key={o.fixture_id}>
+              <Marked as="tr" find={`op${order}:${o.fixture_id}`} key={o.fixture_id}>
                 <td className="l"><b>{o.home ?? '—'}</b> vs <b>{o.away ?? '—'}</b><br /><small className="bp-muted">{o.competition ?? ''}{o.country ? ` · ${o.country}` : ''}</small></td>
                 <td>{dateTime(o.kickoff)}</td>
                 <td><span className={`bp-res ${STATE_CLASS[o.state] ?? 'd'}`}>{o.state}</span>{o.reason ? <><br /><small className="bp-muted">{o.reason}</small></> : null}</td>
@@ -107,7 +113,7 @@ function OpsTable({ title, empty, ops }: { title: string; empty: string; ops: Si
                 <td className="l"><small>{o.market} · {houseOf(o)}</small>{o.entry_observed_at ? <><br /><small className="bp-muted">obs. {stamp(o.entry_observed_at)} · recibida {stamp(o.entry_received_at)}</small></> : null}{o.alert ? <><br /><small className={o.alert.state === 'ENVIADA' ? 'bp-muted' : 'ko'}>Alerta {o.alert.state}{o.alert.message_id != null ? ` · mensaje ${o.alert.message_id}` : ''}{o.alert.next_at ? ` · reintento ${exactTime(o.alert.next_at)}` : ''}</small></> : null}<Trace op={o} /></td>
                 <td>{htText(o)}</td>
                 <td>{o.profit != null ? <b className={Number(o.profit) >= 0 ? 'ok' : 'ko'}>{usd(o.profit, true)}</b> : '—'}</td>
-              </tr>
+              </Marked>
             ))}</tbody>
           </table>
         </div>

@@ -1,5 +1,7 @@
 // Las seis vistas de TENDENCIAS. Solo dibujan lo que calcula model.ts; no leen datos por su cuenta.
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Marked } from '../finder/Marked';
+import { useList } from '../finder/core';
 import type { StreakGap } from '../studio/completeHistory';
 import { shortDate } from '../studio/ui';
 import {
@@ -164,6 +166,7 @@ function Aligned({ teams, alignment: { list, unsure, custom } }: { teams: Pair; 
   );
 }
 function Markets({ t, league }: { t: Team; league: League | null }) {
+  useList({ items: MARKETS, order: t.side === 'home' ? 1 : 2, fields: m => [m.label, m.group, t.name], hit: m => ({ id: `td-${t.side}:${m.id}`, place: '', title: m.label, note: `${m.group} · ${t.name}`, right: pc(rate(freq(t.rows.slice(0, 20), m.test))) }) });
   return (
     <section className="td-card">
       <Title t={t}>Datos {VENUE[t.venue]}: porcentaje y aciertos sobre partidos</Title>
@@ -171,8 +174,8 @@ function Markets({ t, league }: { t: Team; league: League | null }) {
         <thead><tr><th>Mercado</th>{WINDOWS.map(n => <th key={n}>Últ. {n}</th>)}<th title="Promedio de la competición en la misma condición">Comp.</th><th title="Últimos 20 menos el promedio de la competición, en puntos">Dif.</th></tr></thead>
         {GROUPS.map(g => <tbody key={g}><tr className="g"><th colSpan={6}>{g}</th></tr>{MARKETS.filter(m => m.group === g).map(m => {
           const base = leagueFreq(league, m, t.venue), last = freq(t.rows.slice(0, 20), m.test);
-          return <tr key={m.id}><td>{m.label}</td>{WINDOWS.map(n => <td key={n}><Pct f={freq(t.rows.slice(0, n), m.test)} /></td>)}
-            <td title={base ? `${base.hits} de ${base.n}` : `Menos de ${MIN_LEAGUE} partidos guardados`}>{base ? pc(rate(base)) : <em>{NA}</em>}</td><td><Delta pct a={rate(last)} b={base && rate(base)} /></td></tr>;
+          return <Marked as="tr" find={`td-${t.side}:${m.id}`} key={m.id}><td>{m.label}</td>{WINDOWS.map(n => <td key={n}><Pct f={freq(t.rows.slice(0, n), m.test)} /></td>)}
+            <td title={base ? `${base.hits} de ${base.n}` : `Menos de ${MIN_LEAGUE} partidos guardados`}>{base ? pc(rate(base)) : <em>{NA}</em>}</td><td><Delta pct a={rate(last)} b={base && rate(base)} /></td></Marked>;
         })}</tbody>)}
       </table></div>
       <p className="td-sub td-end">«Comp.» es el promedio de la competición{t.venue === 'all' ? '' : ' en la misma condición'} y «Dif.», los últimos 20 menos ese promedio, en puntos. Verde o rojo: 10 puntos o más por encima o por debajo; no significa bueno o malo.</p>
@@ -312,16 +315,17 @@ function Halves({ t, size, league }: { t: Team; size: number; league: League | n
 
 // ---------- 6. Partidos ----------
 function Matches({ t, size }: { t: Team; size: number }) {
-  const rows = t.rows.slice(0, size);
+  const rows = useMemo(() => t.rows.slice(0, size), [t.rows, size]);
+  useList({ items: rows, order: t.side === 'home' ? 1 : 2, fields: r => [r.opponent, t.name, r.competition, shortDate(r.date), `${r.gf}-${r.ga}`], hit: (r, i) => ({ id: `td-${t.side}:${r.id}`, place: i + 1, title: r.home ? t.name : r.opponent, vs: r.home ? r.opponent : t.name, note: r.competition ?? undefined, right: shortDate(r.date) }) });
   return (
     <section className="td-card">
       <Title t={t}>Partidos usados en los cálculos, {VENUE[t.venue]}: {sample(rows.length, size)}</Title>
       <div className="td-scroll"><table className="td-games">
         <thead><tr><th>Fecha</th><th>Rival</th><th title="Local o visitante">L/V</th><th>Final</th><th>1.er T</th><th>2.º T</th><th aria-label="Resultado" /></tr></thead>
         <tbody>{rows.map(r => (
-          <tr key={r.id}><td>{shortDate(r.date)}</td><td title={`${r.opponent}${r.competition ? ` · ${r.competition}` : ''}`}><span className="op">{r.opponent}</span><small>{r.competition}</small></td><td>{r.home ? 'L' : 'V'}</td><td><b>{r.gf}-{r.ga}</b></td>
+          <Marked as="tr" find={`td-${t.side}:${r.id}`} key={r.id}><td>{shortDate(r.date)}</td><td title={`${r.opponent}${r.competition ? ` · ${r.competition}` : ''}`}><span className="op">{r.opponent}</span><small>{r.competition}</small></td><td>{r.home ? 'L' : 'V'}</td><td><b>{r.gf}-{r.ga}</b></td>
             {r.hf != null && r.ha != null ? <><td>{r.hf}-{r.ha}</td><td>{r.gf - r.hf}-{r.ga - r.ha}</td></> : <td colSpan={2}><em>{r.ht === 'bad' ? 'contradictorio' : 'sin dato'}</em></td>}
-            <td><Form rows={[r]} /></td></tr>))}</tbody>
+            <td><Form rows={[r]} /></td></Marked>))}</tbody>
       </table></div>
       <p className="td-sub td-end">Los marcadores se leen desde {t.name}: primero sus goles. Resultado a los 90 minutos: no incluye prórroga ni penales.</p>
     </section>

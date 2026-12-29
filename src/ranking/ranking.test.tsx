@@ -176,7 +176,7 @@ describe('aislamiento', () => {
   it('no depende de otros módulos, solo lee y no nombra a un proveedor', () => {
     expect(Object.keys(sources).length).toBeGreaterThan(8);
     for (const [f, s] of Object.entries(sources)) {
-      for (const [, from] of s.matchAll(/from '([^']+)'/g)) expect(['react', '../studio/ui', '../realApi', /* el buscador Ctrl + F de 1 GOL, tal cual */ '../studio/pages/MatchFinder'].includes(from) || from.startsWith('./'), `${f}: ${from}`).toBe(true);
+      for (const [, from] of s.matchAll(/from '([^']+)'/g)) expect(['react', '../studio/ui', '../realApi', /* el buscador Ctrl + F de la pestaña */ '../finder/Finder', '../finder/core', '../finder/Marked'].includes(from) || from.startsWith('./'), `${f}: ${from}`).toBe(true);
       expect(s, f).not.toMatch(/api-football|api-sports|odds-api|aeg|method:|localStorage|loadFixtures|loadOdds/i);
     }
   });

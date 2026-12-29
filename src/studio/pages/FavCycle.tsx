@@ -1,4 +1,6 @@
 // FAVORITOS → HISTORIAL: cuentas del ciclo vigente y lo archivado que no conserva todos sus datos.
+import { Marked } from '../../finder/Marked';
+import { useList } from '../../finder/core';
 import { hitRate, type CycleCounts, type CycleItem } from '../favCycle';
 import { hour, shortDate } from '../ui';
 
@@ -18,6 +20,10 @@ export function CyclePanel({ counts }: { counts: CycleCounts }) {
 
 const RESULT = { GANADA: 'Ganada', PERDIDA: 'Perdida', ANULADA: 'Anulada', 'NO APOSTADA': 'Sin apuesta' } as const;
 export function ArchivedList({ items }: { items: CycleItem[] }) {
+  useList({
+    items, order: 9, fields: i => [i.match?.home, i.match?.away, i.match?.competition, i.match?.kickoff && `${shortDate(i.match.kickoff)} ${hour(i.match.kickoff)}`, i.key.split(':')[1]],
+    hit: (i, n) => ({ id: `archivo:${i.key}-${n}`, place: n + 1, title: i.match?.home ?? `Partido ${i.key.split(':')[1]}`, vs: i.match?.away ?? undefined, note: `Quitados y sin detalle${i.match?.competition ? ` · ${i.match.competition}` : ''}`, right: i.match?.kickoff ? shortDate(i.match.kickoff) : '' }),
+  });
   if (!items.length) return null;
   return (
     <div className="bp-box" style={{ marginTop: 12 }}>
@@ -25,9 +31,9 @@ export function ArchivedList({ items }: { items: CycleItem[] }) {
       <div className="bp-cycle-scroll">
         <table className="bp-dt"><thead><tr><th className="l">Partido</th><th className="l">Competición</th><th>Fecha</th><th>1T</th><th>Resultado</th><th>Salida</th></tr></thead>
           <tbody>{items.map((i, n) => (
-            <tr key={`${i.key}-${n}`}><td className="l">{i.match?.home ? `${i.match.home} vs ${i.match.away}` : `Partido ${i.key.split(':')[1]}, sin datos guardados`}</td><td className="l bp-muted">{i.match?.competition ?? '—'}</td>
+            <Marked as="tr" find={`archivo:${i.key}-${n}`} key={`${i.key}-${n}`}><td className="l">{i.match?.home ? `${i.match.home} vs ${i.match.away}` : `Partido ${i.key.split(':')[1]}, sin datos guardados`}</td><td className="l bp-muted">{i.match?.competition ?? '—'}</td>
               <td>{i.match?.kickoff ? `${shortDate(i.match.kickoff)} ${hour(i.match.kickoff)}` : '—'}</td><td>{i.half?.join('-') ?? '—'}</td><td>{i.result ? RESULT[i.result] : '—'}</td>
-              <td>{i.reason === 'quitado' ? 'Quitado' : 'Liquidado'} {shortDate(i.settled_at ?? i.ended_at)}</td></tr>
+              <td>{i.reason === 'quitado' ? 'Quitado' : 'Liquidado'} {shortDate(i.settled_at ?? i.ended_at)}</td></Marked>
           ))}</tbody></table>
       </div>
     </div>

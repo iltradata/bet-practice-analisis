@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import { Marked } from '../finder/Marked';
+import { useList } from '../finder/core';
 import { NAMES, decimal, keyDay, keyFull, percent, ratio, type Pair, type Performance as Perf } from './model';
 import { useLeagues, usePerformance } from './source';
 import { Bar, Cell, Select, Wait } from './parts';
@@ -13,9 +15,9 @@ export function Totals({ total }: { total: Pair }) {
     <div key={name}><h3>{name}</h3><p><b>{percent(r, 1)}</b><span>{r.n ? `${ratio(r)} con gol en el 1T` : 'Sin resultados'}</span></p><Bar rate={r} tone={tone} />{r.unknown > 0 && <small>{r.unknown} sin primer tiempo verificado, fuera del cálculo</small>}</div>))}</div>;
 }
 
-export function PairTable({ head, rows, onPick }: { head: string; rows: { key: string; name: string; note?: string; pair: Pair }[]; onPick?: (key: string) => void }) {
+export function PairTable({ head, rows, onPick, find = '' }: { head: string; /** Prefijo de las filas para el buscador. */ find?: string; rows: { key: string; name: string; note?: string; pair: Pair }[]; onPick?: (key: string) => void }) {
   return <div className="rk-scroll"><table><thead><tr><th>{head}</th><th>Recomendados</th><th>Todos</th></tr></thead><tbody>
-    {rows.map(r => <tr key={r.key}><th scope="row">{onPick ? <button type="button" className="rk-link" onClick={() => onPick(r.key)}>{r.name}</button> : r.name}{r.note && <small>{r.note}</small>}</th><td><Cell rate={r.pair.recommended} /></td><td><Cell rate={r.pair.all} /></td></tr>)}
+    {rows.map(r => <Marked as="tr" find={find + r.key} key={r.key}><th scope="row">{onPick ? <button type="button" className="rk-link" onClick={() => onPick(r.key)}>{r.name}</button> : r.name}{r.note && <small>{r.note}</small>}</th><td><Cell rate={r.pair.recommended} /></td><td><Cell rate={r.pair.all} /></td></Marked>)}
   </tbody></table></div>;
 }
 
@@ -42,6 +44,15 @@ export function PerformanceView({ onDay }: { onDay: (day: string) => void }) {
 export function PerformanceBody({ d, onDay }: { d: Perf; onDay: (day: string) => void }) {
   const [view, setView] = useState<View>('daily');
   const [more, setMore] = useState(false);
+  // Ctrl + F: las cuatro agrupaciones, primero la que está a la vista. Al cerrar vuelve la que estaba, igual de desplegada.
+  const was = useRef<{ view: View; more: boolean } | null>(null);
+  const all = useMemo(() => [view, ...VIEWS.map(v => v[0]).filter(v => v !== view)].flatMap(v => rowsOf(d, v).map((r, i) => ({ ...r, view: v, place: i + 1 }))), [d, was.current ? was.current.view : view]); // eslint-disable-line react-hooks/exhaustive-deps
+  useList({
+    items: all, fields: r => [r.name, 'note' in r ? r.note as string : null, r.key],
+    hit: r => ({ id: `rk-${r.view}:${r.key}`, place: r.place, title: r.name, note: ['note' in r ? r.note as string : null, `Por ${VIEWS.find(v => v[0] === r.view)![1].toLowerCase()}`].filter(Boolean).join(' · '), right: percent(r.pair.recommended) }),
+    go: (_, r) => { was.current ??= { view, more }; setView(r.view); setMore(was.current.more && was.current.view === r.view || r.place > 12); },
+    reset: () => { if (was.current) { setView(was.current.view); setMore(was.current.more); was.current = null; } },
+  });
   if (!d.from || !d.to) return <div className="rk-empty"><b>Sin resultados</b><span>Esa liga no tiene partidos evaluables: hace falta también su temporada anterior.</span></div>;
   const list = rowsOf(d, view), shown = more ? list : list.slice(0, 12);
   return (
@@ -49,9 +60,9 @@ export function PerformanceBody({ d, onDay }: { d: Perf; onDay: (day: string) =>
       <p className="rk-lead">Del {keyFull(d.from)} al {keyFull(d.to)}: {d.coverage.matches.toLocaleString('es-CO')} partidos de {d.coverage.leagues} {d.coverage.leagues === 1 ? 'liga' : 'ligas'}. Es una reconstrucción: cada partido se evaluó con los datos anteriores a su inicio, no con un registro hecho ese día.</p>
       <section className="rk-panel"><Totals total={d.total} /></section>
       <section className="rk-panel">
-        <div className="rk-tabs" role="group" aria-label="Agrupar por">{VIEWS.map(([id, t]) => <button type="button" key={id} className={view === id ? 'on' : undefined} aria-pressed={view === id} onClick={() => { setView(id); setMore(false); }}>{t}</button>)}</div>
-        <PairTable head={VIEWS.find(v => v[0] === view)![1]} rows={shown} onPick={view === 'daily' ? onDay : undefined} />
-        {list.length > 12 && <button type="button" className="rk-btn" onClick={() => setMore(!more)}>{more ? 'Ver menos' : `Ver los ${list.length}`}</button>}
+        <div className="rk-tabs" role="group" aria-label="Agrupar por">{VIEWS.map(([id, t]) => <button type="button" key={id} className={view === id ? 'on' : undefined} aria-pressed={view === id} onClick={() => { was.current = null; setView(id); setMore(false); }}>{t}</button>)}</div>
+        <PairTable find={`rk-${view}:`} head={VIEWS.find(v => v[0] === view)![1]} rows={shown} onPick={view === 'daily' ? onDay : undefined} />
+        {list.length > 12 && <button type="button" className="rk-btn" onClick={() => { was.current = null; setMore(!more); }}>{more ? 'Ver menos' : `Ver los ${list.length}`}</button>}
       </section>
       <div className="rk-two">
         <section className="rk-panel"><h3>Por puntaje</h3>
@@ -72,7 +83,7 @@ export function Summary({ d, onDay }: { d: Perf; onDay: (day: string) => void })
   return (
     <>
       <section className="rk-panel"><h2>Rendimiento <small>{d.from && d.to ? `${keyDay(d.from)} al ${keyDay(d.to)}` : ''}</small></h2><Totals total={d.total} /></section>
-      <section className="rk-panel"><h2>Día por día</h2><PairTable head="Día" rows={rowsOf(d, 'daily').slice(0, 5).map(r => ({ ...r, name: keyDay(r.key) }))} onPick={onDay} /></section>
+      <section className="rk-panel"><h2>Día por día</h2><PairTable head="Día" rows={rowsOf(d, 'daily').slice(0, 5).map(r => ({ ...r, name: keyDay(r.key) }))} onPick={onDay} find="resumen:" /></section>
     </>
   );
 }

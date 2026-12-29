@@ -1,12 +1,14 @@
 // PARTIDOS DEL DÍA: solo los partidos de la lista guardada de la fecha elegida, con las tendencias de los dos equipos.
 // Todas las muestras terminan a las 00:00 de ese día (hora de Colombia): ningún resultado de ese día ni posterior. Sin consultas a la API.
 import { Fragment, useMemo, useState } from 'react';
+import { Marked } from '../finder/Marked';
+import { useList } from '../finder/core';
 import type { StudioFixture } from '../studio/data';
 import { competitionEs, countryEs, fold } from '../studio/competitions';
 import { Logo, dateTime, hour, longDay, shortDate } from '../studio/ui';
 import { WINDOWS, type Freq } from './model';
 import { ALIGN_FLOOR, COMBO_WINDOW, FAMILIES, LINES, MIN_GAMES, alignMin, cardLabel, dayFixtures, otherAligned, pairOf, rankDay, trendOf, type Dir, type DayRow, type Family, type Line, type Pool, type Trend } from './ranking';
-import { Count, MINS, PER_PAGE, type RankState } from './Rankings';
+import { Count, MINS, PER_PAGE, usePages, type RankState } from './Rankings';
 import { Empty, Seg, plural } from './views';
 
 export type DayList = { items: StudioFixture[]; loading: boolean; updatedAt: string | null };
@@ -29,7 +31,7 @@ export function DayRanking({ pool, loading, read, total, day, date, state, onSta
   pool: Pool | null; loading: boolean; read: number; total: number; day: DayList; date: string; state: RankState; onState: (s: RankState) => void; onOpen: (f: StudioFixture) => void;
 }) {
   const [open, setOpen] = useState<number | null>(null);
-  const set = (change: Partial<RankState>) => { setOpen(null); onState({ ...state, page: 0, ...change }); };
+  const set = (change: Partial<RankState>) => { keep(); setOpen(null); onState({ ...state, page: 0, ...change }); };
   const { family, line, dir, size, min, full, only } = state;
   const fam = FAMILIES.find(f => f.id === family)!;
   const trend = useMemo(() => trendOf(family, line, dir), [family, line, dir]);
@@ -49,6 +51,13 @@ export function DayRanking({ pool, loading, read, total, day, date, state, onSta
   const shown = useMemo(() => (words ? rows.filter(r => fold(`${r.fixture.home_team.name} ${r.fixture.away_team.name}`).includes(words)) : rows), [rows, words]);
   const pages = Math.max(1, Math.ceil(shown.length / state.per)), page = Math.min(state.page, pages - 1), from = page * state.per;
   const need = alignMin(min);
+  const { keep, ...move } = usePages(state, page, onState);
+  const hidden = useMemo(() => { const seen = new Set(shown.map(r => r.fixture.id)); return result ? fixtures.list.filter(f => !seen.has(f.id)).map(fixture => ({ fixture }) as DayRow) : []; }, [fixtures, shown, result]);
+  const comp = (f: StudioFixture) => `${competitionEs(f.league_id, f.competition)}${f.country ? ` · ${countryEs(f.country === 'World' ? null : f.country)}` : ''}`;
+  useList({
+    items: shown, hidden, fields: ({ fixture: f }) => [f.home_team.name, f.away_team.name, comp(f), f.competition, f.league_season, hour(f.date)],
+    hit: ({ fixture: f, place, aligned }) => ({ id: `td:${f.id}`, place, title: f.home_team.name, vs: f.away_team.name, note: `${comp(f)}${aligned ? ' · alineada' : ''}`, right: hour(f.date) }), ...move,
+  });
   const c = result?.coverage;
   const leagueName = league != null ? leagues.flatMap(g => g[1]).find(l => l.id === league)?.name : null;
 
@@ -91,7 +100,7 @@ export function DayRanking({ pool, loading, read, total, day, date, state, onSta
                 const extra = otherAligned(r, trend);
                 return (
                   <Fragment key={f.id}>
-                    <tr className={`${isOpen ? 'open ' : ''}${r.aligned ? 'al' : 'iv'}`}>
+                    <Marked as="tr" find={`td:${f.id}`} className={`${isOpen ? 'open ' : ''}${r.aligned ? 'al' : 'iv'}`}>
                       <td>{r.place}</td>
                       <td><b>{hour(f.date)}</b></td>
                       <td><span className="td-pair"><span><Logo src={f.home_team.logo} alt="" size={16} /> <b>{f.home_team.name}</b></span><span><Logo src={f.away_team.logo} alt="" size={16} /> <b>{f.away_team.name}</b></span>
@@ -101,15 +110,15 @@ export function DayRanking({ pool, loading, read, total, day, date, state, onSta
                         : <span className="td-st ind">Tendencia individual <small>{who(r, trend)}</small></span>}
                         {extra.length > 0 && <small className="td-also" title={extra.map(cardLabel).join(' · ')}>También alineado (últ. {COMBO_WINDOW}): {extra.slice(0, 2).map(cardLabel).join(' · ')}{extra.length > 2 ? ` · +${extra.length - 2}` : ''}</small>}</td>
                       <td><button type="button" className="td-open" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : f.id)}>{isOpen ? 'Cerrar' : 'Ver partidos'}</button></td>
-                    </tr>
+                    </Marked>
                     {isOpen && <tr className="td-det"><td colSpan={7}><DaySamples row={r} trend={trend} size={size} pair={pair} date={date} /><button type="button" className="td-more" onClick={() => onOpen(f)}>Abrir el análisis de {f.home_team.name} – {f.away_team.name}</button></td></tr>}
                   </Fragment>
                 );
               })}</tbody>
             </table></div>}
             {shown.length > 25 && <div className="td-pages">
-              <button type="button" disabled={!page} onClick={() => { setOpen(null); onState({ ...state, page: page - 1 }); }}>◀ Anterior</button><span>Página {page + 1} de {pages}</span>
-              <button type="button" disabled={page >= pages - 1} onClick={() => { setOpen(null); onState({ ...state, page: page + 1 }); }}>Siguiente ▶</button>
+              <button type="button" disabled={!page} onClick={() => { keep(); setOpen(null); onState({ ...state, page: page - 1 }); }}>◀ Anterior</button><span>Página {page + 1} de {pages}</span>
+              <button type="button" disabled={page >= pages - 1} onClick={() => { keep(); setOpen(null); onState({ ...state, page: page + 1 }); }}>Siguiente ▶</button>
               <Seg label="Por página" value={state.per} onChange={per => set({ per })} options={PER_PAGE.map(n => [n, String(n)] as const)} />
             </div>}
           </section>
