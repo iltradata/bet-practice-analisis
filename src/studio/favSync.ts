@@ -9,6 +9,7 @@ import { parseCycle, type CycleCounts } from './favCycle';
 import { DEFAULT_MARKET, mergeDuplicates } from './favorites';
 
 export type ServerFavorites = { enabled: boolean; shared: boolean; revision: number; fixtures: StudioFixture[]; teams: FavTeam[]; removed: string[];
+  /** Agregados reenviados que el servidor ya había aplicado y otro dispositivo quitó: siguen quitados. */ resent?: string[];
   /** Contadores del ciclo actual; null en las cuentas sin historial en el servidor. */ cycle?: CycleCounts | null };
 export const NO_SERVER: ServerFavorites = { enabled: false, shared: false, revision: 0, fixtures: [], teams: [], removed: [] };
 export type FavChange = { kind: 'fixture' | 'team'; item: StudioFixture | FavTeam; add?: true };
@@ -34,7 +35,7 @@ export function diffLists<T extends StudioFixture | FavTeam>(kind: FavChange['ki
 export const joinChanges = (...all: FavChanges[]): FavChanges => ({ upserts: all.flatMap(c => c.upserts), removes: all.flatMap(c => c.removes) });
 /** Partidos que se quiso agregar y el servidor no aceptó porque ya están liquidados. */
 export const refused = (sent: FavChanges, server: ServerFavorites): number => {
-  const out = new Set(server.removed);
+  const out = new Set(server.removed.filter(k => !server.resent?.includes(k)));
   return sent.upserts.filter(u => u.add && u.kind === 'fixture' && out.has(fixtureKey(u.item as StudioFixture)) && !sent.removes.includes(fixtureKey(u.item as StudioFixture))).length;
 };
 export const isEmpty = (c: FavChanges) => !c.upserts.length && !c.removes.length;
@@ -77,7 +78,7 @@ const PATH = '/api/v1/betpractice/favorites';
 function parse(b: unknown): ServerFavorites {
   const x = b as Partial<ServerFavorites> | null;
   if (!x || x.enabled !== true || !Array.isArray(x.fixtures) || !Array.isArray(x.teams)) return NO_SERVER;
-  return { enabled: true, shared: x.shared === true, revision: Number(x.revision) || 0, fixtures: x.fixtures, teams: x.teams, removed: Array.isArray(x.removed) ? x.removed : [], cycle: parseCycle(x.cycle) };
+  return { enabled: true, shared: x.shared === true, revision: Number(x.revision) || 0, fixtures: x.fixtures, teams: x.teams, removed: Array.isArray(x.removed) ? x.removed : [], cycle: parseCycle(x.cycle), ...(Array.isArray(x.resent) ? { resent: x.resent } : {}) };
 }
 async function call(path: string, init?: RequestInit): Promise<ServerFavorites> {
   const r = await fetch(`${REAL_API_BASE}${path}`, { credentials: 'include', cache: 'no-store', signal: AbortSignal.timeout(10_000), ...init });
@@ -86,7 +87,14 @@ async function call(path: string, init?: RequestInit): Promise<ServerFavorites> 
   if (!r.ok) throw new Error(`Estado ${r.status}`);
   return parse(await r.json());
 }
+/**
+ * Número de cada «agregar». Es de la acción, no del favorito: si se pierde la respuesta, el mismo cambio se reenvía con el
+ * mismo número y el servidor lo reconoce; elegirlo otra vez o restaurar un respaldo es otro cambio, con otro número.
+ */
+const numbers = new WeakMap<FavChange, string>();
+const numberOf = (c: FavChange) => numbers.get(c) ?? (numbers.set(c, crypto.randomUUID()), numbers.get(c)!);
+export const toSend = (c: FavChanges) => ({ ...c, upserts: c.upserts.map(u => (u.add ? { ...u, op: numberOf(u) } : u)) });
 export const favoritesApi = {
   load: () => call(PATH),
-  send: (c: FavChanges) => call(`${PATH}/changes`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(c) }),
+  send: (c: FavChanges) => call(`${PATH}/changes`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(toSend(c)) }),
 };
